@@ -4,7 +4,7 @@ import SessionControls from './components/Session/SessionControls';
 import AreaChat from './components/Chat/AreaChat';
 import NotificationToast from './components/Notifications/NotificationToast';
 import { mockBackend } from './services/mockBackend';
-import { Radar } from 'lucide-react';
+import { Radar, MessageSquare, Map } from 'lucide-react';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -56,25 +56,27 @@ function App() {
     mockBackend.sendMessage(text);
   };
 
+  const [activeTab, setActiveTab] = useState('session');
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white overflow-hidden relative">
+    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white overflow-hidden relative flex flex-col">
       <NotificationToast notification={notification} onClose={() => setNotification(null)} />
 
       {/* Header */}
-      <header className="absolute top-0 left-0 w-full z-50 p-6 flex items-center justify-between pointer-events-none">
-        <div className="flex items-center gap-3 pointer-events-auto">
+      <header className="w-full z-50 p-4 flex items-center justify-between bg-gray-900/50 backdrop-blur-md border-b border-white/10">
+        <div className="flex items-center gap-3">
           <div className="p-2 bg-violet-600 rounded-lg shadow-lg shadow-violet-500/20">
             <Radar size={24} className="text-white" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">
+          <h1 className="text-xl font-bold tracking-tight">
             Dance<span className="text-violet-400">Everywhere</span>
           </h1>
         </div>
       </header>
 
-      <main className="flex h-screen pt-24 pb-6 px-6 gap-6">
-        {/* Left Panel - Controls & Chat */}
-        <div className="w-96 flex flex-col gap-6 z-10">
+      <main className="flex-1 relative overflow-hidden">
+        {/* Session & Chat Tab */}
+        <div className={`absolute inset-0 flex flex-col p-4 gap-4 transition-opacity duration-300 ${activeTab === 'session' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
           <SessionControls
             isSessionActive={!!currentUser}
             onStartSession={handleStartSession}
@@ -89,8 +91,8 @@ function App() {
           </div>
         </div>
 
-        {/* Right Panel - Map */}
-        <div className="flex-1 relative z-0">
+        {/* Map Tab */}
+        <div className={`absolute inset-0 transition-opacity duration-300 ${activeTab === 'map' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
           <MapView
             currentUser={currentUser}
             otherUsers={otherUsers}
@@ -98,6 +100,26 @@ function App() {
           />
         </div>
       </main>
+
+      {/* Bottom Navigation */}
+      <nav className="w-full bg-gray-900 border-t border-white/10 p-2 pb-safe">
+        <div className="flex justify-around items-center">
+          <button
+            onClick={() => setActiveTab('session')}
+            className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${activeTab === 'session' ? 'text-violet-400' : 'text-gray-400 hover:text-gray-200'}`}
+          >
+            <MessageSquare size={24} />
+            <span className="text-xs font-medium">Session</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('map')}
+            className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${activeTab === 'map' ? 'text-violet-400' : 'text-gray-400 hover:text-gray-200'}`}
+          >
+            <Map size={24} />
+            <span className="text-xs font-medium">Map</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }
