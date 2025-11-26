@@ -32,7 +32,7 @@ const AreaChat = ({ messages, onSendMessage, isVisible }) => {
     }
 
     return (
-        <div className="flex flex-col h-[500px] bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
+        <div className="flex flex-col bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
             <div className="p-4 border-b border-white/10 bg-white/5">
                 <h3 className="text-white font-bold flex items-center gap-2">
                     <span className="w-2 h-2 bg-green-500 rounded-full"></span>
@@ -54,8 +54,8 @@ const AreaChat = ({ messages, onSendMessage, isVisible }) => {
                         >
                             <div
                                 className={`max-w-[80%] p-3 rounded-2xl text-sm ${msg.isMe
-                                        ? 'bg-violet-600 text-white rounded-tr-none'
-                                        : 'bg-white/10 text-white rounded-tl-none border border-white/10'
+                                    ? 'bg-violet-600 text-white rounded-tr-none'
+                                    : 'bg-white/10 text-white rounded-tl-none border border-white/10'
                                     }`}
                             >
                                 {!msg.isMe && <div className="text-xs text-violet-300 mb-1 font-bold">{msg.senderName}</div>}
