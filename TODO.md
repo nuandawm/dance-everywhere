@@ -15,7 +15,7 @@ Prioritized list of bugs and missing features identified in the current codebase
   - Add `h-full` to the active chat wrapper (matching the offline state) and `min-h-0` to the scrollable message list so messages scroll properly within the viewport.
 - [x] **Stop re-binding all backend listeners on session state changes** (`client/src/App.jsx`, `client/src/services/mockBackend.js`)
   - `useEffect` includes `currentUser` in its dependency array and calls `mockBackend.removeAllListeners()` on cleanup, tearing down and re-registering all listeners whenever a session starts/stops. Filter `currentUser` using a ref and remove individual listeners on unmount.
-- [ ] **Replace hardcoded `'current-user'` ID on the server** (`server/index.js`)
+- [x] **Replace hardcoded `'current-user'` ID on the server** (`server/index.js`)
   - Multiple real clients currently overwrite each other in `activeSessions` and `connections`, and one client disconnecting stops the simulation for everyone.
 - [ ] **Fix shared `inProximity` mutation across users** (`server/index.js`)
   - `user.inProximity` is stored directly on the target user object instead of per-user pair, which will cause missed/incorrect proximity alerts with multiple real clients.

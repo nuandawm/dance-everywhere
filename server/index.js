@@ -1,4 +1,5 @@
 const WebSocket = require('ws');
+const crypto = require('crypto');
 
 const wss = new WebSocket.Server({ port: 8080 });
 
@@ -22,9 +23,8 @@ wss.on('connection', (ws) => {
     ws.on('message', (message) => {
         try {
             const data = JSON.parse(message);
-            handleMessage(ws, data, (userId) => {
+            handleMessage(ws, data, () => currentUserId, (userId) => {
                 currentUserId = userId;
-                connections.set(userId, ws);
             });
         } catch (e) {
             console.error('Failed to parse message:', e);
@@ -35,35 +35,48 @@ wss.on('connection', (ws) => {
         console.log('Client disconnected');
         if (currentUserId) {
             handleStopSession(currentUserId);
-            connections.delete(currentUserId);
+            currentUserId = null;
         }
     });
 });
 
-function handleMessage(ws, data, setUserId) {
+function handleMessage(ws, data, getUserId, setUserId) {
+    const currentUserId = getUserId();
+
     switch (data.type) {
-        case 'startSession':
+        case 'startSession': {
+            if (currentUserId) {
+                handleStopSession(currentUserId);
+                setUserId(null);
+            }
             const { userLocation, durationMinutes } = data.payload;
             const user = startSession(userLocation, durationMinutes);
             setUserId(user.id);
-            ws.send(JSON.stringify({ type: 'sessionUpdated', payload: user }));
+            connections.set(user.id, ws);
+            ws.send(JSON.stringify({
+                type: 'sessionUpdated',
+                payload: { ...user, isCurrentUser: true }
+            }));
+            startSimulation(user);
             break;
+        }
 
         case 'stopSession':
-            if (data.payload && data.payload.userId) {
-                handleStopSession(data.payload.userId);
+            if (currentUserId) {
+                handleStopSession(currentUserId);
+                setUserId(null);
             }
             break;
 
         case 'updateLocation':
-            if (data.payload && data.payload.userId) {
-                updateLocation(data.payload.userId, data.payload.location);
+            if (currentUserId && data.payload && data.payload.location) {
+                updateLocation(currentUserId, data.payload.location);
             }
             break;
 
         case 'sendMessage':
-            if (data.payload) {
-                handleSendMessage(data.payload);
+            if (currentUserId && data.payload) {
+                handleSendMessage(currentUserId, data.payload.text);
             }
             break;
 
@@ -75,27 +88,39 @@ function handleMessage(ws, data, setUserId) {
 function startSession(userLocation, durationMinutes) {
     const endTime = new Date(Date.now() + durationMinutes * 60000);
     const user = {
-        id: 'current-user', // In a real app, this would be a unique ID
+        id: crypto.randomUUID(),
         location: userLocation,
         startTime: new Date(),
         endTime: endTime,
-        isCurrentUser: true,
+        isMock: false,
     };
 
     activeSessions.set(user.id, user);
-    startSimulation(user);
     return user;
+}
+
+function hasActiveRealUsers() {
+    for (const user of activeSessions.values()) {
+        if (!user.isMock) return true;
+    }
+    return false;
 }
 
 function handleStopSession(userId) {
     activeSessions.delete(userId);
-    stopSimulation();
 
-    // Notify client
+    // Notify and clean up the stopping client
     const ws = connections.get(userId);
+    connections.delete(userId);
     if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'sessionUpdated', payload: null }));
         ws.send(JSON.stringify({ type: 'usersUpdated', payload: [] }));
+    }
+
+    if (!hasActiveRealUsers()) {
+        stopSimulation();
+    } else {
+        broadcastUsers();
     }
 }
 
@@ -107,8 +132,7 @@ function updateLocation(userId, location) {
     }
 }
 
-function handleSendMessage(payload) {
-    const { text, userId } = payload;
+function handleSendMessage(userId, text) {
     const user = activeSessions.get(userId);
     if (!user) return;
 
@@ -128,13 +152,13 @@ function handleSendMessage(payload) {
         ws.send(JSON.stringify({ type: 'newMessage', payload: message }));
     }
 
-    // Simulate random reply
-    if (Math.random() > 0.5 && activeSessions.size > 1) { // > 1 because current user is in activeSessions
+    // Simulate random reply from mock users only
+    const mockUsers = Array.from(activeSessions.values()).filter(u => u.isMock);
+    if (Math.random() > 0.5 && mockUsers.length > 0) {
         setTimeout(() => {
-            // Find a random mock user (not the current user)
-            const mockUsers = Array.from(activeSessions.values()).filter(u => u.id !== userId);
-            if (mockUsers.length > 0) {
-                const randomUser = mockUsers[Math.floor(Math.random() * mockUsers.length)];
+            const activeMockUsers = Array.from(activeSessions.values()).filter(u => u.isMock);
+            if (activeMockUsers.length > 0) {
+                const randomUser = activeMockUsers[Math.floor(Math.random() * activeMockUsers.length)];
                 receiveMockMessage(userId, randomUser, "Hey! I'm nearby too!");
             }
         }, 2000);
@@ -161,14 +185,16 @@ function receiveMockMessage(targetUserId, senderUser, text) {
 // --- Simulation Logic ---
 
 function startSimulation(currentUser) {
-    if (simulationInterval) return;
+    if (simulationInterval) {
+        broadcastUsers();
+        return;
+    }
 
     generateMockUsers(currentUser);
 
     simulationInterval = setInterval(() => {
         moveMockUsers();
-        // Check proximity for all real users (in this case just the one connected)
-        // In a real multi-user app, we'd iterate all connections
+        // Check proximity for all connected real users
         connections.forEach((ws, userId) => {
             const user = activeSessions.get(userId);
             if (user) checkProximity(user);
@@ -181,11 +207,8 @@ function stopSimulation() {
         clearInterval(simulationInterval);
         simulationInterval = null;
     }
-    // Clear mock users? Maybe keep them if other users were connected, but here it's 1 user.
-    // For this port, we'll just clear everything when the session stops.
-    // Actually, let's just remove mock users.
     for (const [id, user] of activeSessions) {
-        if (id !== 'current-user') {
+        if (user.isMock) {
             activeSessions.delete(id);
         }
     }
@@ -205,14 +228,15 @@ function generateMockUsers(currentUser) {
             location: { lat, lng },
             startTime: new Date(Date.now() - Math.random() * 1000000),
             endTime: new Date(Date.now() + Math.random() * 1000000),
+            isMock: true,
         });
     }
     broadcastUsers();
 }
 
 function moveMockUsers() {
-    activeSessions.forEach((user, id) => {
-        if (id === 'current-user') return; // Don't move the real user randomly
+    activeSessions.forEach((user) => {
+        if (!user.isMock) return; // Don't move real users randomly
 
         user.location.lat += (Math.random() - 0.5) * 0.0005;
         user.location.lng += (Math.random() - 0.5) * 0.0005;
@@ -222,8 +246,8 @@ function moveMockUsers() {
 
 function broadcastUsers() {
     const usersList = Array.from(activeSessions.values());
-    connections.forEach((ws) => {
-        if (ws.readyState === WebSocket.OPEN) {
+    connections.forEach((ws, userId) => {
+        if (activeSessions.has(userId) && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({ type: 'usersUpdated', payload: usersList }));
         }
     });
