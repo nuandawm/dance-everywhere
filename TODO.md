@@ -8,7 +8,7 @@ Prioritized list of bugs and missing features identified in the current codebase
 
 - [x] **Fix ESLint error in `MapView`** (`client/src/components/Map/MapView.jsx`)
   - `npm run lint` currently fails with `react-hooks/set-state-in-effect` because `setPosition` is called synchronously inside `useEffect`. Derive the map center from `currentUser?.location` instead of mirroring it in state.
-- [ ] **Handle geolocation failures & Leaflet hidden-tab sizing** (`client/src/components/Map/MapView.jsx`, `client/src/App.jsx`)
+- [x] **Handle geolocation failures & Leaflet hidden-tab sizing** (`client/src/components/Map/MapView.jsx`, `client/src/App.jsx`)
   - `navigator.geolocation.getCurrentPosition` has no error callback, so denied permissions or timeouts leave the map stuck on `"Loading Map..."` and block starting a session.
   - Because the Map tab mounts hidden (`opacity-0`, `z-0`), call `map.invalidateSize()` when switching to the Map tab to avoid blank/misaligned tiles.
 - [ ] **Fix `AreaChat` container height for scrolling** (`client/src/components/Chat/AreaChat.jsx`, `client/src/App.jsx`)

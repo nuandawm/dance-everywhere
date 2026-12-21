@@ -12,6 +12,7 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [notification, setNotification] = useState(null);
   const [userLocation, setUserLocation] = useState(null);
+  const [locationError, setLocationError] = useState(null);
 
   useEffect(() => {
     // Subscribe to backend events
@@ -42,7 +43,7 @@ function App() {
     if (userLocation) {
       mockBackend.startSession(userLocation, duration);
     } else {
-      alert("Please enable location services or wait for location to be detected.");
+      alert(locationError || 'Waiting for location detection. Open the Map tab to check status or retry.');
     }
   };
 
@@ -97,6 +98,8 @@ function App() {
             currentUser={currentUser}
             otherUsers={otherUsers}
             onLocationSelect={setUserLocation}
+            onLocationError={setLocationError}
+            isActive={activeTab === 'map'}
           />
         </div>
       </main>
