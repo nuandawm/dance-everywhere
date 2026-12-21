@@ -32,7 +32,7 @@ const AreaChat = ({ messages, onSendMessage, isVisible }) => {
     }
 
     return (
-        <div className="flex flex-col bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
+        <div className="h-full flex flex-col bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
             <div className="p-4 border-b border-white/10 bg-white/5">
                 <h3 className="text-white font-bold flex items-center gap-2">
                     <span className="w-2 h-2 bg-green-500 rounded-full"></span>
@@ -40,7 +40,7 @@ const AreaChat = ({ messages, onSendMessage, isVisible }) => {
                 </h3>
             </div>
 
-            <div className="flex-1 overflow-y-auto p-4 space-y-4 custom-scrollbar">
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 custom-scrollbar">
                 {messages.length === 0 ? (
                     <div className="text-center text-white/30 mt-10">
                         <p>No messages yet.</p>

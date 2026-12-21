@@ -11,7 +11,7 @@ Prioritized list of bugs and missing features identified in the current codebase
 - [x] **Handle geolocation failures & Leaflet hidden-tab sizing** (`client/src/components/Map/MapView.jsx`, `client/src/App.jsx`)
   - `navigator.geolocation.getCurrentPosition` has no error callback, so denied permissions or timeouts leave the map stuck on `"Loading Map..."` and block starting a session.
   - Because the Map tab mounts hidden (`opacity-0`, `z-0`), call `map.invalidateSize()` when switching to the Map tab to avoid blank/misaligned tiles.
-- [ ] **Fix `AreaChat` container height for scrolling** (`client/src/components/Chat/AreaChat.jsx`, `client/src/App.jsx`)
+- [x] **Fix `AreaChat` container height for scrolling** (`client/src/components/Chat/AreaChat.jsx`, `client/src/App.jsx`)
   - Add `h-full` to the active chat wrapper (matching the offline state) and `min-h-0` to the scrollable message list so messages scroll properly within the viewport.
 - [ ] **Stop re-binding all backend listeners on session state changes** (`client/src/App.jsx`, `client/src/services/mockBackend.js`)
   - `useEffect` includes `currentUser` in its dependency array and calls `mockBackend.removeAllListeners()` on cleanup, tearing down and re-registering all listeners whenever a session starts/stops. Filter `currentUser` using a ref and remove individual listeners on unmount.

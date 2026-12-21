@@ -60,7 +60,7 @@ function App() {
   const [activeTab, setActiveTab] = useState('session');
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white overflow-hidden relative flex flex-col">
+    <div className="h-dvh bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white overflow-hidden relative flex flex-col">
       <NotificationToast notification={notification} onClose={() => setNotification(null)} />
 
       {/* Header */}
