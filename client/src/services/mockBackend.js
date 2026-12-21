@@ -79,32 +79,20 @@ class MockBackend extends EventEmitter {
   // Start a session for the current user
   startSession(userLocation, durationMinutes) {
     socketService.send('startSession', { userLocation, durationMinutes });
-    // We return a temporary object or promise in a real app, 
-    // but the existing code might expect a synchronous return.
-    // However, since we are moving to async, the UI should ideally handle it.
-    // For now, we'll return a placeholder that matches the shape if possible, 
-    // but really we rely on the 'sessionUpdated' event which will come back shortly.
-    // The original code returned the user object immediately.
-    // Let's return a provisional object.
-    const endTime = new Date(Date.now() + durationMinutes * 60000);
-    return {
-      id: 'current-user',
-      location: userLocation,
-      startTime: new Date(),
-      endTime: endTime,
-      isCurrentUser: true,
-    };
   }
 
   // Stop the current user's session
   stopSession() {
-    if (this.currentUser) {
+    if (!this.currentUser) return;
+
+    if (socketService.isConnected) {
       socketService.send('stopSession', { userId: this.currentUser.id });
+    } else {
+      // Offline fallback so the UI does not stay stuck in an active session
+      this.currentUser = null;
+      this.emit('sessionUpdated', null);
+      this.emit('usersUpdated', []);
     }
-    this.currentUser = null;
-    // The server will send sessionUpdated(null), but we can clear locally too
-    this.emit('sessionUpdated', null);
-    this.emit('usersUpdated', []);
   }
 
   // Update current user location

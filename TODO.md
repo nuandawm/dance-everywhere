@@ -23,7 +23,7 @@ Prioritized list of bugs and missing features identified in the current codebase
   - Every chat message is appended to `messages` indefinitely without cleanup, causing an unbounded memory leak over time.
 - [x] **Make WebSocket URL configurable** (`client/src/services/socketService.js`)
   - `ws://localhost:8080` is hardcoded, which breaks testing on mobile devices over LAN or deploying to another host. Use an environment variable (e.g., `import.meta.env.VITE_WS_URL`).
-- [ ] **Remove duplicate state emissions & unused return value in `mockBackend`** (`client/src/services/mockBackend.js`)
+- [x] **Remove duplicate state emissions & unused return value in `mockBackend`** (`client/src/services/mockBackend.js`)
   - `stopSession()` emits `sessionUpdated` and `usersUpdated` locally while the server also sends both events back. `startSession()` also constructs and returns a provisional user object that isn't used.
 
 ---
