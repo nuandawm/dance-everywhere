@@ -11,6 +11,7 @@ const MOCK_USERS_COUNT = 5;
 // State
 const activeSessions = new Map(); // userId -> user object
 const connections = new Map(); // userId -> ws connection
+const proximityByUser = new Map(); // observerUserId -> Set<otherUserId>
 let simulationInterval = null;
 let messages = [];
 
@@ -108,6 +109,10 @@ function hasActiveRealUsers() {
 
 function handleStopSession(userId) {
     activeSessions.delete(userId);
+    proximityByUser.delete(userId);
+    for (const nearbySet of proximityByUser.values()) {
+        nearbySet.delete(userId);
+    }
 
     // Notify and clean up the stopping client
     const ws = connections.get(userId);
@@ -129,6 +134,11 @@ function updateLocation(userId, location) {
     if (user) {
         user.location = location;
         checkProximity(user);
+        connections.forEach((ws, otherUserId) => {
+            if (otherUserId === userId) return;
+            const otherUser = activeSessions.get(otherUserId);
+            if (otherUser) checkProximity(otherUser);
+        });
     }
 }
 
@@ -212,6 +222,7 @@ function stopSimulation() {
             activeSessions.delete(id);
         }
     }
+    proximityByUser.clear();
 }
 
 function generateMockUsers(currentUser) {
@@ -254,14 +265,26 @@ function broadcastUsers() {
 }
 
 function checkProximity(currentUser) {
+    let nearbySet = proximityByUser.get(currentUser.id);
+    if (!nearbySet) {
+        nearbySet = new Set();
+        proximityByUser.set(currentUser.id, nearbySet);
+    }
+
+    for (const trackedId of nearbySet) {
+        if (!activeSessions.has(trackedId)) {
+            nearbySet.delete(trackedId);
+        }
+    }
+
     activeSessions.forEach((user) => {
         if (user.id === currentUser.id) return;
 
         const distance = getDistance(currentUser.location, user.location);
 
         if (distance <= PROXIMITY_RADIUS) {
-            if (!user.inProximity) {
-                user.inProximity = true;
+            if (!nearbySet.has(user.id)) {
+                nearbySet.add(user.id);
                 // Notify current user
                 const ws = connections.get(currentUser.id);
                 if (ws && ws.readyState === WebSocket.OPEN) {
@@ -269,7 +292,7 @@ function checkProximity(currentUser) {
                 }
             }
         } else {
-            user.inProximity = false;
+            nearbySet.delete(user.id);
         }
     });
 }

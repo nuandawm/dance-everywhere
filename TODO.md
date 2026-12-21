@@ -17,7 +17,7 @@ Prioritized list of bugs and missing features identified in the current codebase
   - `useEffect` includes `currentUser` in its dependency array and calls `mockBackend.removeAllListeners()` on cleanup, tearing down and re-registering all listeners whenever a session starts/stops. Filter `currentUser` using a ref and remove individual listeners on unmount.
 - [x] **Replace hardcoded `'current-user'` ID on the server** (`server/index.js`)
   - Multiple real clients currently overwrite each other in `activeSessions` and `connections`, and one client disconnecting stops the simulation for everyone.
-- [ ] **Fix shared `inProximity` mutation across users** (`server/index.js`)
+- [x] **Fix shared `inProximity` mutation across users** (`server/index.js`)
   - `user.inProximity` is stored directly on the target user object instead of per-user pair, which will cause missed/incorrect proximity alerts with multiple real clients.
 - [ ] **Bound or clear in-memory `messages` array on the server** (`server/index.js`)
   - Every chat message is appended to `messages` indefinitely without cleanup, causing an unbounded memory leak over time.
