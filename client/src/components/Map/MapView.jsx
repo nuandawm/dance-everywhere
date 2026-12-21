@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
@@ -19,28 +19,45 @@ L.Marker.prototype.options.icon = DefaultIcon;
 // Component to center map on user
 function MapUpdater({ center }) {
     const map = useMap();
+    const lat = center?.[0];
+    const lng = center?.[1];
+
     useEffect(() => {
-        if (center) {
-            map.flyTo(center, 15);
+        if (lat != null && lng != null) {
+            map.flyTo([lat, lng], 15);
         }
-    }, [center, map]);
+    }, [lat, lng, map]);
+
     return null;
 }
 
 const MapView = ({ currentUser, otherUsers, onLocationSelect }) => {
-    const [position, setPosition] = useState(null);
+    const [detectedPosition, setDetectedPosition] = useState(null);
 
     useEffect(() => {
-        if (currentUser) {
-            setPosition([currentUser.location.lat, currentUser.location.lng]);
-        } else if (navigator.geolocation) {
-            navigator.geolocation.getCurrentPosition((pos) => {
-                const newPos = [pos.coords.latitude, pos.coords.longitude];
-                setPosition(newPos);
-                if (onLocationSelect) onLocationSelect({ lat: newPos[0], lng: newPos[1] });
-            });
-        }
+        if (currentUser || !navigator.geolocation) return;
+
+        let cancelled = false;
+        navigator.geolocation.getCurrentPosition((pos) => {
+            if (cancelled) return;
+            const newPos = [pos.coords.latitude, pos.coords.longitude];
+            setDetectedPosition(newPos);
+            if (onLocationSelect) onLocationSelect({ lat: newPos[0], lng: newPos[1] });
+        });
+
+        return () => {
+            cancelled = true;
+        };
     }, [currentUser, onLocationSelect]);
+
+    const currentLat = currentUser?.location?.lat;
+    const currentLng = currentUser?.location?.lng;
+    const position = useMemo(() => {
+        if (currentLat != null && currentLng != null) {
+            return [currentLat, currentLng];
+        }
+        return detectedPosition;
+    }, [currentLat, currentLng, detectedPosition]);
 
     if (!position) return <div className="h-full w-full flex items-center justify-center text-white">Loading Map...</div>;
 
