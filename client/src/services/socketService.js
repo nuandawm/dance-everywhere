@@ -1,3 +1,14 @@
+function getWebSocketUrl() {
+    if (import.meta.env.VITE_WS_URL) {
+        return import.meta.env.VITE_WS_URL;
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const host = window.location.hostname || 'localhost';
+    const port = import.meta.env.VITE_WS_PORT || '8080';
+    return `${protocol}//${host}:${port}`;
+}
+
 class SocketService {
     constructor() {
         this.socket = null;
@@ -11,7 +22,7 @@ class SocketService {
             return;
         }
 
-        this.socket = new WebSocket('ws://localhost:8080');
+        this.socket = new WebSocket(getWebSocketUrl());
 
         this.socket.onopen = () => {
             console.log('WebSocket connected');
