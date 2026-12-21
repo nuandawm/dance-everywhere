@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Bell, X } from 'lucide-react';
 
-const NotificationToast = ({ notification, onClose }) => {
+const NotificationToast = ({ notification, onClose, title = 'Nearby Host' }) => {
     useEffect(() => {
         if (notification) {
             const timer = setTimeout(() => {
@@ -20,7 +20,7 @@ const NotificationToast = ({ notification, onClose }) => {
                     <Bell size={20} />
                 </div>
                 <div className="flex-1">
-                    <h4 className="font-bold text-sm text-violet-200">Proximity Alert</h4>
+                    <h4 className="font-bold text-sm text-violet-200">{title}</h4>
                     <p className="text-sm text-white/80 mt-1">{notification}</p>
                 </div>
                 <button

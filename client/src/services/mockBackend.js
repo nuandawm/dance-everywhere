@@ -15,12 +15,12 @@ class EventEmitter {
 
   off(event, listener) {
     if (!this.events[event]) return;
-    this.events[event] = this.events[event].filter(l => l !== listener);
+    this.events[event] = this.events[event].filter((l) => l !== listener);
   }
 
   emit(event, ...args) {
     if (this.events[event]) {
-      this.events[event].forEach(listener => listener(...args));
+      this.events[event].forEach((listener) => listener(...args));
     }
   }
 
@@ -29,84 +29,119 @@ class EventEmitter {
   }
 }
 
+function parseSessionDates(session) {
+  if (!session) return null;
+  return {
+    ...session,
+    startTime: session.startTime ? new Date(session.startTime) : null,
+    endTime: session.endTime ? new Date(session.endTime) : null,
+  };
+}
+
+function parseMessageDates(msg) {
+  if (!msg) return null;
+  return {
+    ...msg,
+    timestamp: msg.timestamp ? new Date(msg.timestamp) : null,
+  };
+}
+
 class MockBackend extends EventEmitter {
   constructor() {
     super();
     this.currentUser = null;
+    this.hostSessions = [];
+    this.eligibleSessionIds = [];
+    this.lastKnownLocation = null;
 
     // Connect to WebSocket
     socketService.connect();
 
-    // Helper to parse dates
-    const parseUserDates = (user) => {
-      if (!user) return null;
-      return {
-        ...user,
-        startTime: user.startTime ? new Date(user.startTime) : null,
-        endTime: user.endTime ? new Date(user.endTime) : null,
-      };
-    };
-
-    const parseMessageDates = (msg) => {
-      if (!msg) return null;
-      return {
-        ...msg,
-        timestamp: msg.timestamp ? new Date(msg.timestamp) : null
-      };
-    };
-
-    // Listen to socket events and re-emit
-    socketService.on('sessionUpdated', (user) => {
-      const parsedUser = parseUserDates(user);
-      this.currentUser = parsedUser;
-      this.emit('sessionUpdated', parsedUser);
+    // Re-sync transient location eligibility on reconnect (never persisted server-side)
+    socketService.on('connected', () => {
+      if (this.lastKnownLocation) {
+        socketService.send('updateLocation', { location: this.lastKnownLocation });
+      }
     });
 
-    socketService.on('usersUpdated', (users) => {
-      const parsedUsers = users.map(parseUserDates);
-      this.emit('usersUpdated', parsedUsers);
+    socketService.on('sessionUpdated', (session) => {
+      const parsedSession = parseSessionDates(session);
+      this.currentUser = parsedSession;
+      this.emit('sessionUpdated', parsedSession);
+    });
+
+    socketService.on('hostsUpdated', (hosts) => {
+      const parsedHosts = Array.isArray(hosts) ? hosts.map(parseSessionDates) : [];
+      this.hostSessions = parsedHosts;
+      this.emit('hostsUpdated', parsedHosts);
+    });
+
+    socketService.on('eligibleSessionsUpdated', (sessionIds) => {
+      const parsedIds = Array.isArray(sessionIds) ? sessionIds : [];
+      this.eligibleSessionIds = parsedIds;
+      this.emit('eligibleSessionsUpdated', parsedIds);
+    });
+
+    socketService.on('sessionMessages', (data) => {
+      const payload = {
+        sessionId: data?.sessionId ?? null,
+        messages: Array.isArray(data?.messages) ? data.messages.map(parseMessageDates) : [],
+      };
+      this.emit('sessionMessages', payload);
     });
 
     socketService.on('newMessage', (message) => {
       this.emit('newMessage', parseMessageDates(message));
     });
 
-    socketService.on('userEnteredProximity', (user) => {
-      this.emit('userEnteredProximity', parseUserDates(user));
+    socketService.on('sessionChatError', (error) => {
+      this.emit('sessionChatError', error);
+    });
+
+    socketService.on('hostEnteredProximity', (host) => {
+      this.emit('hostEnteredProximity', parseSessionDates(host));
     });
   }
 
-  // Start a session for the current user
-  startSession(userLocation, durationMinutes) {
-    socketService.send('startSession', { userLocation, durationMinutes });
+  // Start a public Host session (explicitly opt in to sharing location & range)
+  startSession(userLocation, durationMinutes, rangeMeters) {
+    this.lastKnownLocation = userLocation;
+    socketService.send('startSession', { userLocation, durationMinutes, rangeMeters });
   }
 
-  // Stop the current user's session
+  // Stop the current user's Host session and revert to private Visitor mode
   stopSession() {
     if (!this.currentUser) return;
 
     if (socketService.isConnected) {
-      socketService.send('stopSession', { userId: this.currentUser.id });
+      socketService.send('stopSession', {});
     } else {
-      // Offline fallback so the UI does not stay stuck in an active session
+      // Offline fallback so the UI does not stay stuck in an active Host session
       this.currentUser = null;
       this.emit('sessionUpdated', null);
-      this.emit('usersUpdated', []);
     }
   }
 
-  // Update current user location
+  // Update current user's location (Host updates public pin; Visitor is transient & private)
   updateLocation(location) {
+    if (!location) return;
+    this.lastKnownLocation = location;
     if (this.currentUser) {
-      this.currentUser.location = location;
-      socketService.send('updateLocation', { userId: this.currentUser.id, location });
+      this.currentUser = { ...this.currentUser, location };
     }
+    socketService.send('updateLocation', { location });
   }
 
-  // Send a message
-  sendMessage(text) {
-    if (!this.currentUser) return;
-    socketService.send('sendMessage', { userId: this.currentUser.id, text });
+  // Request message history for a Host session (server enforces in-range access)
+  requestSessionMessages(sessionId) {
+    if (!sessionId) return;
+    socketService.send('getSessionMessages', { sessionId });
+  }
+
+  // Send a message to a specific Host session (server enforces in-range access)
+  sendMessage(sessionId, text) {
+    if (!sessionId) return;
+    socketService.send('sendMessage', { sessionId, text });
   }
 }
 

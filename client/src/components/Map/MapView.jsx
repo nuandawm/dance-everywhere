@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Circle, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Circle, CircleMarker, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
@@ -11,7 +11,7 @@ let DefaultIcon = L.icon({
     iconUrl: icon,
     shadowUrl: iconShadow,
     iconSize: [25, 41],
-    iconAnchor: [12, 41]
+    iconAnchor: [12, 41],
 });
 
 L.Marker.prototype.options.icon = DefaultIcon;
@@ -35,6 +35,14 @@ function getGeolocationErrorMessage(error) {
         default:
             return 'Unable to determine your location. Please try again.';
     }
+}
+
+function formatRange(meters) {
+    if (meters >= 1000) {
+        const km = meters / 1000;
+        return `${Number.isInteger(km) ? km : km.toFixed(1)}km`;
+    }
+    return `${meters}m`;
 }
 
 // Component to center map on user
@@ -70,7 +78,15 @@ function MapInvalidator({ isActive }) {
     return null;
 }
 
-const MapView = ({ currentUser, otherUsers, onLocationSelect, onLocationError, isActive }) => {
+const MapView = ({
+    currentUser,
+    hostSessions = [],
+    eligibleSessionIds = [],
+    onLocationSelect,
+    onLocationError,
+    onSelectSession,
+    isActive,
+}) => {
     const [detectedPosition, setDetectedPosition] = useState(null);
     const [geoError, setGeoError] = useState(() => (!navigator.geolocation ? UNSUPPORTED_GEO_MESSAGE : null));
     const [isLocating, setIsLocating] = useState(() => Boolean(navigator.geolocation) && !currentUser);
@@ -153,6 +169,12 @@ const MapView = ({ currentUser, otherUsers, onLocationSelect, onLocationError, i
         return detectedPosition;
     }, [currentLat, currentLng, detectedPosition]);
 
+    const eligibleSet = useMemo(() => new Set(eligibleSessionIds), [eligibleSessionIds]);
+    const otherHosts = useMemo(
+        () => hostSessions.filter((host) => host.id !== currentUser?.id),
+        [hostSessions, currentUser?.id]
+    );
+
     if (!position) {
         if (geoError && !isLocating) {
             return (
@@ -185,29 +207,106 @@ const MapView = ({ currentUser, otherUsers, onLocationSelect, onLocationError, i
                 <MapUpdater center={position} />
                 <MapInvalidator isActive={isActive} />
 
-                {/* Current User */}
+                {/* Visitor's own position — strictly local, never visible to anyone else */}
+                {!currentUser && detectedPosition && (
+                    <CircleMarker
+                        center={detectedPosition}
+                        radius={8}
+                        pathOptions={{ color: '#06b6d4', fillColor: '#22d3ee', fillOpacity: 0.9, weight: 2 }}
+                    >
+                        <Popup>
+                            <div className="text-sm font-bold text-gray-800">You (Visitor)</div>
+                            <div className="text-xs text-gray-600">Private — only visible to you</div>
+                        </Popup>
+                    </CircleMarker>
+                )}
+
+                {/* Current User's active Host session */}
                 {currentUser && (
                     <>
                         <Marker position={[currentUser.location.lat, currentUser.location.lng]}>
-                            <Popup>You are here</Popup>
+                            <Popup>
+                                <div className="text-sm font-bold text-gray-800">Your Host Session</div>
+                                <div className="text-xs text-gray-600">
+                                    Chat area: {formatRange(currentUser.rangeMeters || 500)}
+                                </div>
+                                {currentUser.endTime && (
+                                    <div className="text-xs text-gray-600">
+                                        Active until {currentUser.endTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                    </div>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => onSelectSession?.(currentUser.id)}
+                                    className="mt-2 w-full px-2.5 py-1 bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold rounded-md transition-colors"
+                                >
+                                    Open Session Chat
+                                </button>
+                            </Popup>
                         </Marker>
                         <Circle
                             center={[currentUser.location.lat, currentUser.location.lng]}
-                            radius={500}
-                            pathOptions={{ color: '#8b5cf6', fillColor: '#8b5cf6', fillOpacity: 0.1 }}
+                            radius={currentUser.rangeMeters || 500}
+                            pathOptions={{ color: '#8b5cf6', fillColor: '#8b5cf6', fillOpacity: 0.14 }}
                         />
                     </>
                 )}
 
-                {/* Other Users */}
-                {otherUsers.map(user => (
-                    <Marker key={user.id} position={[user.location.lat, user.location.lng]}>
-                        <Popup>
-                            <div className="text-sm font-bold text-gray-800">User {user.id.substr(0, 4)}</div>
-                            <div className="text-xs text-gray-600">Active until {user.endTime.toLocaleTimeString()}</div>
-                        </Popup>
-                    </Marker>
-                ))}
+                {/* Other active Host sessions (visible to everyone, including Visitors outside range) */}
+                {otherHosts.map((host) => {
+                    const isInRange = eligibleSet.has(host.id);
+                    const hostRange = host.rangeMeters || 500;
+                    const endTimeLabel = host.endTime
+                        ? host.endTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                        : null;
+
+                    return (
+                        <React.Fragment key={host.id}>
+                            <Circle
+                                center={[host.location.lat, host.location.lng]}
+                                radius={hostRange}
+                                pathOptions={
+                                    isInRange
+                                        ? { color: '#10b981', fillColor: '#10b981', fillOpacity: 0.12 }
+                                        : { color: '#8b5cf6', fillColor: '#8b5cf6', fillOpacity: 0.06, dashArray: '6 6' }
+                                }
+                            />
+                            <Marker position={[host.location.lat, host.location.lng]}>
+                                <Popup>
+                                    <div className="text-sm font-bold text-gray-800">
+                                        Host {host.id.slice(0, 4)}
+                                    </div>
+                                    <div className="text-xs text-gray-600">
+                                        Chat area: {formatRange(hostRange)}
+                                    </div>
+                                    {endTimeLabel && (
+                                        <div className="text-xs text-gray-600">
+                                            Active until {endTimeLabel}
+                                        </div>
+                                    )}
+                                    {isInRange ? (
+                                        <div className="mt-2">
+                                            <div className="text-xs font-semibold text-emerald-700 mb-1.5">
+                                                Inside session area
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => onSelectSession?.(host.id)}
+                                                className="w-full px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors"
+                                            >
+                                                Open Session Chat
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="mt-1.5 text-xs text-amber-700">
+                                            Enter this area to read &amp; send messages
+                                        </div>
+                                    )}
+                                </Popup>
+                            </Marker>
+                        </React.Fragment>
+                    );
+                })}
             </MapContainer>
         </div>
     );

@@ -1,78 +1,174 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import MapView from './components/Map/MapView';
 import SessionControls from './components/Session/SessionControls';
 import AreaChat from './components/Chat/AreaChat';
 import NotificationToast from './components/Notifications/NotificationToast';
 import { mockBackend } from './services/mockBackend';
-import { Radar, MessageSquare, Map } from 'lucide-react';
+import { Radar, MessageSquare, Map, EyeOff, Radio } from 'lucide-react';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
-  const [otherUsers, setOtherUsers] = useState([]);
-  const [messages, setMessages] = useState([]);
+  const [hostSessions, setHostSessions] = useState([]);
+  const [eligibleSessionIds, setEligibleSessionIds] = useState([]);
+  const [selectedSessionId, setSelectedSessionId] = useState(null);
+  const [messagesBySession, setMessagesBySession] = useState({});
+  const [chatError, setChatError] = useState(null);
   const [notification, setNotification] = useState(null);
   const [userLocation, setUserLocation] = useState(null);
   const [locationError, setLocationError] = useState(null);
+  const [activeTab, setActiveTab] = useState('session');
+
   const currentUserIdRef = useRef(null);
 
   useEffect(() => {
-    const handleSessionUpdated = (user) => {
-      currentUserIdRef.current = user?.id ?? null;
-      setCurrentUser(user);
-      if (!user) {
-        setOtherUsers([]);
+    const handleSessionUpdated = (session) => {
+      currentUserIdRef.current = session?.id ?? null;
+      setCurrentUser(session);
+      if (session?.id) {
+        setSelectedSessionId(session.id);
       }
     };
 
-    const handleUsersUpdated = (users) => {
-      setOtherUsers(users.filter(u => u.id !== currentUserIdRef.current));
+    const handleHostsUpdated = (hosts) => {
+      setHostSessions(hosts);
+    };
+
+    const handleEligibleSessionsUpdated = (ids) => {
+      setEligibleSessionIds(ids);
+      const allowedSet = new Set(ids);
+
+      // Immediately drop cached messages for any session the user is no longer inside
+      setMessagesBySession((prev) => {
+        let changed = false;
+        const next = {};
+        for (const [sessionId, msgs] of Object.entries(prev)) {
+          if (allowedSet.has(sessionId)) {
+            next[sessionId] = msgs;
+          } else {
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    };
+
+    const handleSessionMessages = ({ sessionId, messages }) => {
+      if (!sessionId) return;
+      setChatError(null);
+      setMessagesBySession((prev) => ({
+        ...prev,
+        [sessionId]: messages,
+      }));
     };
 
     const handleNewMessage = (msg) => {
-      setMessages(prev => [...prev, msg]);
+      if (!msg?.sessionId) return;
+      setMessagesBySession((prev) => {
+        const existing = prev[msg.sessionId] || [];
+        if (existing.some((item) => item.id === msg.id)) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [msg.sessionId]: [...existing, msg],
+        };
+      });
     };
 
-    const handleUserEnteredProximity = (user) => {
-      setNotification(`User ${user.id.substr(0, 4)} is nearby!`);
-      // Play sound if needed
+    const handleSessionChatError = (error) => {
+      setChatError(error?.message || 'Unable to access this session chat.');
+    };
+
+    const handleHostEnteredProximity = (host) => {
+      // Host-to-Host proximity alerts only
+      if (currentUserIdRef.current && host?.id) {
+        setNotification(`Host ${host.id.slice(0, 4)} is nearby!`);
+      }
     };
 
     mockBackend.on('sessionUpdated', handleSessionUpdated);
-    mockBackend.on('usersUpdated', handleUsersUpdated);
+    mockBackend.on('hostsUpdated', handleHostsUpdated);
+    mockBackend.on('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
+    mockBackend.on('sessionMessages', handleSessionMessages);
     mockBackend.on('newMessage', handleNewMessage);
-    mockBackend.on('userEnteredProximity', handleUserEnteredProximity);
+    mockBackend.on('sessionChatError', handleSessionChatError);
+    mockBackend.on('hostEnteredProximity', handleHostEnteredProximity);
 
     return () => {
       mockBackend.off('sessionUpdated', handleSessionUpdated);
-      mockBackend.off('usersUpdated', handleUsersUpdated);
+      mockBackend.off('hostsUpdated', handleHostsUpdated);
+      mockBackend.off('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
+      mockBackend.off('sessionMessages', handleSessionMessages);
       mockBackend.off('newMessage', handleNewMessage);
-      mockBackend.off('userEnteredProximity', handleUserEnteredProximity);
+      mockBackend.off('sessionChatError', handleSessionChatError);
+      mockBackend.off('hostEnteredProximity', handleHostEnteredProximity);
     };
   }, []);
 
-  const handleStartSession = (duration) => {
+  const eligibleSessions = useMemo(() => {
+    const eligibleSet = new Set(eligibleSessionIds);
+    return hostSessions.filter((host) => eligibleSet.has(host.id));
+  }, [hostSessions, eligibleSessionIds]);
+
+  const effectiveSelectedSessionId = useMemo(() => {
+    if (selectedSessionId && eligibleSessions.some((s) => s.id === selectedSessionId)) {
+      return selectedSessionId;
+    }
+    return eligibleSessions[0]?.id ?? null;
+  }, [eligibleSessions, selectedSessionId]);
+
+  useEffect(() => {
+    if (!effectiveSelectedSessionId) return;
+    mockBackend.requestSessionMessages(effectiveSelectedSessionId);
+  }, [effectiveSelectedSessionId]);
+
+  const activeMessages = useMemo(() => {
+    if (!effectiveSelectedSessionId) return [];
+    return messagesBySession[effectiveSelectedSessionId] || [];
+  }, [messagesBySession, effectiveSelectedSessionId]);
+
+  const handleLocationSelect = useCallback((loc) => {
+    setUserLocation(loc);
+    mockBackend.updateLocation(loc);
+  }, []);
+
+  const handleStartSession = (duration, rangeMeters) => {
     if (userLocation) {
-      mockBackend.startSession(userLocation, duration);
+      mockBackend.startSession(userLocation, duration, rangeMeters);
     } else {
       alert(locationError || 'Waiting for location detection. Open the Map tab to check status or retry.');
     }
   };
 
   const handleStopSession = () => {
+    // Keep hostSessions synced so the user continues viewing active Hosts as a Visitor
     mockBackend.stopSession();
-    setMessages([]);
-    setOtherUsers([]);
+  };
+
+  const handleSelectSession = (sessionId) => {
+    setChatError(null);
+    setSelectedSessionId(sessionId);
+  };
+
+  const handleSelectSessionFromMap = (sessionId) => {
+    setChatError(null);
+    setSelectedSessionId(sessionId);
+    setActiveTab('session');
   };
 
   const handleSendMessage = (text) => {
-    mockBackend.sendMessage(text);
+    if (!effectiveSelectedSessionId) return;
+    setChatError(null);
+    mockBackend.sendMessage(effectiveSelectedSessionId, text);
   };
-
-  const [activeTab, setActiveTab] = useState('session');
 
   return (
     <div className="h-dvh bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white overflow-hidden relative flex flex-col">
-      <NotificationToast notification={notification} onClose={() => setNotification(null)} />
+      <NotificationToast
+        title="Nearby Host"
+        notification={notification}
+        onClose={() => setNotification(null)}
+      />
 
       {/* Header */}
       <header className="w-full z-50 p-4 flex items-center justify-between bg-gray-900/50 backdrop-blur-md border-b border-white/10">
@@ -84,21 +180,38 @@ function App() {
             Dance<span className="text-violet-400">Everywhere</span>
           </h1>
         </div>
+
+        {currentUser ? (
+          <span className="px-3 py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-xs font-medium flex items-center gap-1.5">
+            <Radio size={12} className="text-amber-300 animate-pulse" />
+            Hosting · Discoverable
+          </span>
+        ) : (
+          <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 text-xs font-medium flex items-center gap-1.5">
+            <EyeOff size={12} />
+            Visitor · Private
+          </span>
+        )}
       </header>
 
       <main className="flex-1 relative overflow-hidden">
         {/* Session & Chat Tab */}
         <div className={`absolute inset-0 flex flex-col p-4 gap-4 transition-opacity duration-300 ${activeTab === 'session' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
           <SessionControls
-            isSessionActive={!!currentUser}
+            currentUser={currentUser}
             onStartSession={handleStartSession}
             onStopSession={handleStopSession}
           />
           <div className="flex-1 min-h-0">
             <AreaChat
-              messages={messages}
+              eligibleSessions={eligibleSessions}
+              selectedSessionId={effectiveSelectedSessionId}
+              onSelectSession={handleSelectSession}
+              messages={activeMessages}
               onSendMessage={handleSendMessage}
-              isVisible={!!currentUser}
+              currentUserId={currentUser?.id ?? null}
+              chatError={chatError}
+              totalActiveHosts={hostSessions.length}
             />
           </div>
         </div>
@@ -107,9 +220,11 @@ function App() {
         <div className={`absolute inset-0 transition-opacity duration-300 ${activeTab === 'map' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
           <MapView
             currentUser={currentUser}
-            otherUsers={otherUsers}
-            onLocationSelect={setUserLocation}
+            hostSessions={hostSessions}
+            eligibleSessionIds={eligibleSessionIds}
+            onLocationSelect={handleLocationSelect}
             onLocationError={setLocationError}
+            onSelectSession={handleSelectSessionFromMap}
             isActive={activeTab === 'map'}
           />
         </div>
