@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import MapView from './components/Map/MapView';
 import SessionControls from './components/Session/SessionControls';
 import AreaChat from './components/Chat/AreaChat';
@@ -13,31 +13,42 @@ function App() {
   const [notification, setNotification] = useState(null);
   const [userLocation, setUserLocation] = useState(null);
   const [locationError, setLocationError] = useState(null);
+  const currentUserIdRef = useRef(null);
 
   useEffect(() => {
-    // Subscribe to backend events
-    mockBackend.on('sessionUpdated', (user) => {
+    const handleSessionUpdated = (user) => {
+      currentUserIdRef.current = user?.id ?? null;
       setCurrentUser(user);
-    });
+      if (!user) {
+        setOtherUsers([]);
+      }
+    };
 
-    mockBackend.on('usersUpdated', (users) => {
-      // Filter out current user from the list if needed, though backend usually handles this
-      setOtherUsers(users.filter(u => u.id !== currentUser?.id));
-    });
+    const handleUsersUpdated = (users) => {
+      setOtherUsers(users.filter(u => u.id !== currentUserIdRef.current));
+    };
 
-    mockBackend.on('newMessage', (msg) => {
+    const handleNewMessage = (msg) => {
       setMessages(prev => [...prev, msg]);
-    });
+    };
 
-    mockBackend.on('userEnteredProximity', (user) => {
+    const handleUserEnteredProximity = (user) => {
       setNotification(`User ${user.id.substr(0, 4)} is nearby!`);
       // Play sound if needed
-    });
+    };
+
+    mockBackend.on('sessionUpdated', handleSessionUpdated);
+    mockBackend.on('usersUpdated', handleUsersUpdated);
+    mockBackend.on('newMessage', handleNewMessage);
+    mockBackend.on('userEnteredProximity', handleUserEnteredProximity);
 
     return () => {
-      mockBackend.removeAllListeners();
+      mockBackend.off('sessionUpdated', handleSessionUpdated);
+      mockBackend.off('usersUpdated', handleUsersUpdated);
+      mockBackend.off('newMessage', handleNewMessage);
+      mockBackend.off('userEnteredProximity', handleUserEnteredProximity);
     };
-  }, [currentUser]);
+  }, []);
 
   const handleStartSession = (duration) => {
     if (userLocation) {
