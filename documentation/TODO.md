@@ -2,6 +2,8 @@
 
 Prioritized list of bugs and missing features identified in the current codebase.
 
+See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirements.md) for mandatory Host/Visitor privacy invariants that govern every feature below.
+
 ---
 
 ## Bugs
@@ -31,28 +33,28 @@ Prioritized list of bugs and missing features identified in the current codebase
 ## Missing Features
 
 ### Core Real-Time & Location Functionality
-- [ ] **Real multi-user sessions & proximity-scoped chat** (`server/index.js`)
-  - Assign unique IDs per client, broadcast real users' positions to others in range, and deliver chat messages to all real users within the proximity radius (instead of only echoing to the sender + bot replies).
+- [x] **Real multi-user Host/Visitor sessions & range-gated session chat** (`server/index.js`, `client/src/`)
+  - Separate public Host sessions from private transient Visitor state; broadcast only active Hosts; add configurable Host session range and pre-share Host warning; enforce server-side range-gated per-Host session chat (read and write); auto-expire Host sessions; emit zero Visitor proximity alerts or presence signals.
 - [ ] **Continuous live location tracking** (`client/src/components/Map/MapView.jsx`, `client/src/services/mockBackend.js`)
-  - Use `navigator.geolocation.watchPosition` during active sessions and send throttled updates via the already-stubbed `updateLocation` event.
+  - Use `navigator.geolocation.watchPosition` and send throttled `updateLocation` events. Visitor updates must remain strictly local + transient server-side range checks (never stored, logged, or broadcast), while Host updates move their live session pin.
 - [ ] **Automatic session expiration & live countdown timer** (`server/index.js`, `client/src/components/Session/SessionControls.jsx`)
-  - Automatically end sessions on the server when `endTime` is reached and show remaining time (plus an option to extend) in the Live Session card.
+  - Server-side automatic Host session expiration when `endTime` is reached is implemented; remaining work is displaying a live countdown timer (plus an option to extend) in the Live Host Session card.
 - [ ] **WebSocket connection status & session recovery** (`client/src/services/socketService.js`, `client/src/App.jsx`)
-  - Display online/reconnecting status in the header and re-sync active session state if the WebSocket reconnects.
-- [ ] **Toggleable mock/simulation mode** (`server/index.js`)
-  - Gate mock user generation and simulated chat replies behind an env flag (e.g., `ENABLE_MOCK_USERS=true`) rather than always running them.
+  - Display online/reconnecting status in the header and re-sync active Host session state if the WebSocket reconnects.
+- [x] **Toggleable mock/simulation mode** (`server/index.js`)
+  - Gate mock Host generation and simulated chat replies behind an env flag (`ENABLE_MOCK_USERS=false` disables them).
 - [ ] **Notification queue & optional alert sounds** (`client/src/App.jsx`, `client/src/components/Notifications/NotificationToast.jsx`)
-  - Queue multiple proximity alerts so simultaneous entries don't overwrite each other, and optionally add sound/browser notifications.
+  - Queue multiple **Host-to-Host** proximity alerts so simultaneous entries don't overwrite each other, and optionally add sound/browser notifications. Proximity alerts must apply **only to other active Hosts**, never Visitors.
 
 ### DanceEverywhere Product Features
-- [ ] **User identity & profiles**
-  - Add authentication or guest nicknames/avatars instead of anonymous `User xxxx` labels.
+- [ ] **Optional guest nicknames & avatars (no login required)**
+  - No authentication or account creation will be required (see [privacy requirements](./privacy-and-session-requirements.md)). Optionally support ephemeral guest nicknames/avatars instead of anonymous `User xxxx` / `Host xxxx` labels.
 - [ ] **Dance-specific session attributes & filtering**
-  - Allow users to tag sessions with dance styles/genres (e.g., salsa, hip-hop, breaking, swing), skill level, or a short status/spot note, and filter nearby dancers on the map.
+  - Allow Hosts to tag sessions with dance styles/genres (e.g., salsa, hip-hop, breaking, swing), skill level, or a short status/spot note, and filter nearby Host sessions on the map.
 - [ ] **Persistence layer**
-  - Add a database (or Redis for ephemeral geo-sessions) to persist profiles, recent area chat messages for newly joined users, and session metadata.
+  - Optionally add a database (or Redis for ephemeral geo-sessions) for active Host session metadata and recent per-session chat messages. **Visitor locations must never be persisted or logged.**
 - [ ] **Privacy & safety controls**
-  - Add configurable proximity radius, optional location fuzzing (approximate area vs. exact pin), and basic block/report controls.
+  - Configurable Host session range and strict Visitor non-discoverability are implemented; remaining items are optional Host location fuzzing (approximate area vs. exact pin) and basic block/report controls.
 
 ### Codebase Hygiene & Developer Experience
 - [ ] **Refactor/rename `mockBackend.js`** (`client/src/services/mockBackend.js`)
@@ -62,4 +64,4 @@ Prioritized list of bugs and missing features identified in the current codebase
   - Delete unused `client/src/App.css` and stale `client/build_log.txt`.
   - Replace the default Vite `client/README.md` and add a root `README.md` with setup instructions.
 - [ ] **Add monorepo scripts & automated tests** (`package.json`)
-  - Add root scripts to run client and server together (e.g., `dev`, `lint`, `build`) and set up unit/integration tests for server proximity/session logic and client components.
+  - Add root scripts to run client and server together (e.g., `dev`, `lint`, `build`) and set up unit/integration tests covering server proximity/session logic, client components, and the privacy/security checklist in [privacy-and-session-requirements.md](./privacy-and-session-requirements.md).
