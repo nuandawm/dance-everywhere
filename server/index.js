@@ -7,6 +7,7 @@ const wss = new WebSocket.Server({ port: 8080 });
 const SIMULATION_INTERVAL = 2000; // Update every 2 seconds
 const PROXIMITY_RADIUS = 500; // meters
 const MOCK_USERS_COUNT = 5;
+const MAX_MESSAGES = 100;
 
 // State
 const activeSessions = new Map(); // userId -> user object
@@ -142,6 +143,13 @@ function updateLocation(userId, location) {
     }
 }
 
+function recordMessage(message) {
+    messages.push(message);
+    if (messages.length > MAX_MESSAGES) {
+        messages.splice(0, messages.length - MAX_MESSAGES);
+    }
+}
+
 function handleSendMessage(userId, text) {
     const user = activeSessions.get(userId);
     if (!user) return;
@@ -154,7 +162,7 @@ function handleSendMessage(userId, text) {
         isMe: true
     };
 
-    messages.push(message);
+    recordMessage(message);
 
     // Broadcast to the sender (and potentially others in range in a real app)
     const ws = connections.get(userId);
@@ -184,7 +192,7 @@ function receiveMockMessage(targetUserId, senderUser, text) {
         timestamp: new Date(),
         isMe: false
     };
-    messages.push(message);
+    recordMessage(message);
 
     const ws = connections.get(targetUserId);
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -223,6 +231,7 @@ function stopSimulation() {
         }
     }
     proximityByUser.clear();
+    messages = [];
 }
 
 function generateMockUsers(currentUser) {

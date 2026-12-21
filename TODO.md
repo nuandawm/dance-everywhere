@@ -19,7 +19,7 @@ Prioritized list of bugs and missing features identified in the current codebase
   - Multiple real clients currently overwrite each other in `activeSessions` and `connections`, and one client disconnecting stops the simulation for everyone.
 - [x] **Fix shared `inProximity` mutation across users** (`server/index.js`)
   - `user.inProximity` is stored directly on the target user object instead of per-user pair, which will cause missed/incorrect proximity alerts with multiple real clients.
-- [ ] **Bound or clear in-memory `messages` array on the server** (`server/index.js`)
+- [x] **Bound or clear in-memory `messages` array on the server** (`server/index.js`)
   - Every chat message is appended to `messages` indefinitely without cleanup, causing an unbounded memory leak over time.
 - [ ] **Make WebSocket URL configurable** (`client/src/services/socketService.js`)
   - `ws://localhost:8080` is hardcoded, which breaks testing on mobile devices over LAN or deploying to another host. Use an environment variable (e.g., `import.meta.env.VITE_WS_URL`).
