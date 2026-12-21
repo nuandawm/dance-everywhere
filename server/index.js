@@ -1,223 +1,418 @@
 const WebSocket = require('ws');
 const crypto = require('crypto');
 
-const wss = new WebSocket.Server({ port: 8080 });
+// Configuration
+const PORT = Number(process.env.PORT) || 8080;
+const ENABLE_MOCK_USERS = process.env.ENABLE_MOCK_USERS !== 'false';
+const SIMULATION_INTERVAL = 2000; // ms
+const MOCK_HOSTS_COUNT = 5;
 
-// Simulation constants
-const SIMULATION_INTERVAL = 2000; // Update every 2 seconds
-const PROXIMITY_RADIUS = 500; // meters
-const MOCK_USERS_COUNT = 5;
-const MAX_MESSAGES = 100;
+const DEFAULT_RANGE_METERS = 500;
+const MIN_RANGE_METERS = 50;
+const MAX_RANGE_METERS = 2000;
 
-// State
-const activeSessions = new Map(); // userId -> user object
-const connections = new Map(); // userId -> ws connection
-const proximityByUser = new Map(); // observerUserId -> Set<otherUserId>
+const DEFAULT_DURATION_MINUTES = 30;
+const MIN_DURATION_MINUTES = 15;
+const MAX_DURATION_MINUTES = 240;
+
+const MAX_MESSAGES_PER_SESSION = 100;
+const MAX_MESSAGE_LENGTH = 500;
+
+// Strictly isolated in-memory state:
+// 1. Public Host sessions ONLY (safe to broadcast via hostsUpdated)
+const hostSessions = new Map(); // sessionId -> { id, location: { lat, lng }, rangeMeters, startTime, endTime, isMock }
+const hostExpirationTimers = new Map(); // sessionId -> Timeout
+
+// 2. Private per-connection state (NEVER broadcast, persisted, or logged)
+// clientId -> { id, ws, role: 'visitor' | 'host', hostSessionId, transientLocation, eligibleSessionIds }
+const clientConnections = new Map();
+
+// 3. Per-Host session chat history (bounded and deleted when the Host session ends)
+const sessionMessages = new Map(); // hostSessionId -> Array<Message>
+
+// 4. Host-to-Host proximity tracking ONLY (Visitors are never tracked here)
+const hostProximityByHost = new Map(); // observerHostSessionId -> Set<otherHostSessionId>
+
 let simulationInterval = null;
-let messages = [];
+const mockReplyTimers = new Set();
 
-console.log('WebSocket server started on port 8080');
+const wss = new WebSocket.Server({ port: PORT });
+console.log(`WebSocket server started on port ${PORT} (mock hosts: ${ENABLE_MOCK_USERS ? 'enabled' : 'disabled'})`);
 
 wss.on('connection', (ws) => {
-    console.log('Client connected');
-    let currentUserId = null;
+    const client = {
+        id: crypto.randomUUID(),
+        ws,
+        role: 'visitor',
+        hostSessionId: null,
+        transientLocation: null,
+        eligibleSessionIds: new Set(),
+    };
 
-    ws.on('message', (message) => {
+    clientConnections.set(client.id, client);
+    console.log('Client connected');
+
+    // Immediately sync public Host sessions and empty eligibility list
+    sendJson(ws, 'hostsUpdated', getPublicHostsList());
+    sendJson(ws, 'eligibleSessionsUpdated', []);
+
+    ws.on('message', (rawMessage) => {
         try {
-            const data = JSON.parse(message);
-            handleMessage(ws, data, () => currentUserId, (userId) => {
-                currentUserId = userId;
-            });
-        } catch (e) {
-            console.error('Failed to parse message:', e);
+            const data = JSON.parse(rawMessage);
+            if (data && typeof data.type === 'string') {
+                handleMessage(client, data);
+            }
+        } catch (err) {
+            console.error('Failed to parse incoming WebSocket message:', err.message);
         }
     });
 
     ws.on('close', () => {
         console.log('Client disconnected');
-        if (currentUserId) {
-            handleStopSession(currentUserId);
-            currentUserId = null;
+        if (client.hostSessionId) {
+            stopHostSession(client, { notifyClient: false });
+        }
+        client.transientLocation = null;
+        client.eligibleSessionIds.clear();
+        clientConnections.delete(client.id);
+
+        if (clientConnections.size === 0) {
+            stopSimulation();
         }
     });
 });
 
-function handleMessage(ws, data, getUserId, setUserId) {
-    const currentUserId = getUserId();
+function handleMessage(client, data) {
+    const payload = data.payload || {};
 
     switch (data.type) {
         case 'startSession': {
-            if (currentUserId) {
-                handleStopSession(currentUserId);
-                setUserId(null);
-            }
-            const { userLocation, durationMinutes } = data.payload;
-            const user = startSession(userLocation, durationMinutes);
-            setUserId(user.id);
-            connections.set(user.id, ws);
-            ws.send(JSON.stringify({
-                type: 'sessionUpdated',
-                payload: { ...user, isCurrentUser: true }
-            }));
-            startSimulation(user);
+            handleStartSession(client, payload);
             break;
         }
 
-        case 'stopSession':
-            if (currentUserId) {
-                handleStopSession(currentUserId);
-                setUserId(null);
+        case 'stopSession': {
+            if (client.hostSessionId) {
+                stopHostSession(client, { notifyClient: true });
             }
             break;
+        }
 
-        case 'updateLocation':
-            if (currentUserId && data.payload && data.payload.location) {
-                updateLocation(currentUserId, data.payload.location);
-            }
+        case 'updateLocation': {
+            handleUpdateLocation(client, payload);
             break;
+        }
 
-        case 'sendMessage':
-            if (currentUserId && data.payload) {
-                handleSendMessage(currentUserId, data.payload.text);
-            }
+        case 'getSessionMessages': {
+            handleGetSessionMessages(client, payload);
             break;
+        }
+
+        case 'sendMessage': {
+            handleSendMessage(client, payload);
+            break;
+        }
 
         default:
             console.log('Unknown message type:', data.type);
     }
 }
 
-function startSession(userLocation, durationMinutes) {
-    const endTime = new Date(Date.now() + durationMinutes * 60000);
-    const user = {
-        id: crypto.randomUUID(),
-        location: userLocation,
-        startTime: new Date(),
-        endTime: endTime,
-        isMock: false,
-    };
+// --- Session & Location Handlers ---
 
-    activeSessions.set(user.id, user);
-    return user;
-}
-
-function hasActiveRealUsers() {
-    for (const user of activeSessions.values()) {
-        if (!user.isMock) return true;
-    }
-    return false;
-}
-
-function handleStopSession(userId) {
-    activeSessions.delete(userId);
-    proximityByUser.delete(userId);
-    for (const nearbySet of proximityByUser.values()) {
-        nearbySet.delete(userId);
-    }
-
-    // Notify and clean up the stopping client
-    const ws = connections.get(userId);
-    connections.delete(userId);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'sessionUpdated', payload: null }));
-        ws.send(JSON.stringify({ type: 'usersUpdated', payload: [] }));
-    }
-
-    if (!hasActiveRealUsers()) {
-        stopSimulation();
-    } else {
-        broadcastUsers();
-    }
-}
-
-function updateLocation(userId, location) {
-    const user = activeSessions.get(userId);
-    if (user) {
-        user.location = location;
-        checkProximity(user);
-        connections.forEach((ws, otherUserId) => {
-            if (otherUserId === userId) return;
-            const otherUser = activeSessions.get(otherUserId);
-            if (otherUser) checkProximity(otherUser);
-        });
-    }
-}
-
-function recordMessage(message) {
-    messages.push(message);
-    if (messages.length > MAX_MESSAGES) {
-        messages.splice(0, messages.length - MAX_MESSAGES);
-    }
-}
-
-function handleSendMessage(userId, text) {
-    const user = activeSessions.get(userId);
-    if (!user) return;
-
-    const message = {
-        id: Date.now().toString(),
-        senderId: user.id,
-        text,
-        timestamp: new Date(),
-        isMe: true
-    };
-
-    recordMessage(message);
-
-    // Broadcast to the sender (and potentially others in range in a real app)
-    const ws = connections.get(userId);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'newMessage', payload: message }));
-    }
-
-    // Simulate random reply from mock users only
-    const mockUsers = Array.from(activeSessions.values()).filter(u => u.isMock);
-    if (Math.random() > 0.5 && mockUsers.length > 0) {
-        setTimeout(() => {
-            const activeMockUsers = Array.from(activeSessions.values()).filter(u => u.isMock);
-            if (activeMockUsers.length > 0) {
-                const randomUser = activeMockUsers[Math.floor(Math.random() * activeMockUsers.length)];
-                receiveMockMessage(userId, randomUser, "Hey! I'm nearby too!");
-            }
-        }, 2000);
-    }
-}
-
-function receiveMockMessage(targetUserId, senderUser, text) {
-    const message = {
-        id: Date.now().toString() + Math.random(),
-        senderId: senderUser.id,
-        senderName: `User ${senderUser.id.substr(0, 4)}`,
-        text,
-        timestamp: new Date(),
-        isMe: false
-    };
-    recordMessage(message);
-
-    const ws = connections.get(targetUserId);
-    if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'newMessage', payload: message }));
-    }
-}
-
-// --- Simulation Logic ---
-
-function startSimulation(currentUser) {
-    if (simulationInterval) {
-        broadcastUsers();
+function handleStartSession(client, payload) {
+    const { userLocation, durationMinutes, rangeMeters } = payload;
+    if (!isValidLocation(userLocation)) {
         return;
     }
 
-    generateMockUsers(currentUser);
+    if (client.hostSessionId) {
+        stopHostSession(client, { notifyClient: false });
+    }
+
+    const clampedDuration = clampDuration(durationMinutes);
+    const clampedRange = clampRange(rangeMeters);
+    const now = Date.now();
+    const session = {
+        id: crypto.randomUUID(),
+        location: { lat: userLocation.lat, lng: userLocation.lng },
+        rangeMeters: clampedRange,
+        startTime: new Date(now),
+        endTime: new Date(now + clampedDuration * 60000),
+        isMock: false,
+    };
+
+    hostSessions.set(session.id, session);
+    sessionMessages.set(session.id, []);
+
+    const expirationTimer = setTimeout(() => {
+        if (client.hostSessionId === session.id) {
+            stopHostSession(client, { notifyClient: true });
+        }
+    }, clampedDuration * 60000);
+    if (expirationTimer.unref) {
+        expirationTimer.unref();
+    }
+    hostExpirationTimers.set(session.id, expirationTimer);
+
+    client.role = 'host';
+    client.hostSessionId = session.id;
+    client.transientLocation = { lat: userLocation.lat, lng: userLocation.lng };
+
+    sendJson(client.ws, 'sessionUpdated', {
+        ...serializePublicHost(session),
+        isCurrentUser: true,
+    });
+
+    if (ENABLE_MOCK_USERS) {
+        ensureSimulationStarted(session.location);
+    }
+
+    broadcastHosts();
+    updateAllClientsEligibility();
+    checkAllHostToHostProximity();
+}
+
+function stopHostSession(client, { notifyClient = true } = {}) {
+    const sessionId = client.hostSessionId;
+    if (!sessionId) return;
+
+    const timer = hostExpirationTimers.get(sessionId);
+    if (timer) {
+        clearTimeout(timer);
+        hostExpirationTimers.delete(sessionId);
+    }
+
+    hostSessions.delete(sessionId);
+    sessionMessages.delete(sessionId);
+    hostProximityByHost.delete(sessionId);
+    for (const nearbySet of hostProximityByHost.values()) {
+        nearbySet.delete(sessionId);
+    }
+
+    client.role = 'visitor';
+    client.hostSessionId = null;
+
+    if (notifyClient) {
+        sendJson(client.ws, 'sessionUpdated', null);
+    }
+
+    // Keep the stopping user synced as a Visitor who can still see remaining Hosts
+    broadcastHosts();
+    updateAllClientsEligibility();
+}
+
+function handleUpdateLocation(client, payload) {
+    const { location } = payload;
+    if (!isValidLocation(location)) {
+        return;
+    }
+
+    // Strictly transient in memory — never logged, persisted, or broadcast for Visitors
+    client.transientLocation = { lat: location.lat, lng: location.lng };
+
+    if (ENABLE_MOCK_USERS) {
+        ensureSimulationStarted(location);
+    }
+
+    if (client.role === 'host' && client.hostSessionId && hostSessions.has(client.hostSessionId)) {
+        const hostSession = hostSessions.get(client.hostSessionId);
+        hostSession.location = { lat: location.lat, lng: location.lng };
+
+        sendJson(client.ws, 'sessionUpdated', {
+            ...serializePublicHost(hostSession),
+            isCurrentUser: true,
+        });
+
+        broadcastHosts();
+        updateAllClientsEligibility();
+        checkAllHostToHostProximity();
+    } else {
+        // Visitor: ONLY recompute and notify this Visitor's own eligibility.
+        // Emit ZERO broadcasts, alerts, or counts to any Host or other client.
+        updateClientEligibility(client, true);
+    }
+}
+
+// --- Range-Gated Session Chat Handlers ---
+
+function handleGetSessionMessages(client, payload) {
+    const { sessionId } = payload;
+    if (!sessionId || !hostSessions.has(sessionId) || !isClientEligibleForSession(client, sessionId)) {
+        sendJson(client.ws, 'sessionChatError', {
+            sessionId: sessionId || null,
+            code: 'OUT_OF_RANGE',
+            message: 'You must be inside this session area to read or send messages.',
+        });
+        return;
+    }
+
+    const history = sessionMessages.get(sessionId) || [];
+    const serialized = history.map((msg) => ({
+        ...msg,
+        isMe: msg.senderId === client.id,
+    }));
+
+    sendJson(client.ws, 'sessionMessages', {
+        sessionId,
+        messages: serialized,
+    });
+}
+
+function handleSendMessage(client, payload) {
+    const { sessionId, text } = payload;
+    if (typeof text !== 'string') return;
+
+    const trimmedText = text.trim().slice(0, MAX_MESSAGE_LENGTH);
+    if (!trimmedText) return;
+
+    if (!sessionId || !hostSessions.has(sessionId) || !isClientEligibleForSession(client, sessionId)) {
+        sendJson(client.ws, 'sessionChatError', {
+            sessionId: sessionId || null,
+            code: 'OUT_OF_RANGE',
+            message: 'You must be inside this session area to read or send messages.',
+        });
+        return;
+    }
+
+    const isHostSender = client.hostSessionId === sessionId;
+    const message = {
+        id: crypto.randomUUID(),
+        sessionId,
+        senderId: client.id,
+        senderName: isHostSender ? `Host ${sessionId.slice(0, 4)}` : `Visitor ${client.id.slice(0, 4)}`,
+        isHostSender,
+        text: trimmedText,
+        timestamp: new Date().toISOString(),
+    };
+
+    recordSessionMessage(sessionId, message);
+    deliverMessageToEligibleClients(sessionId, message);
+
+    const targetHost = hostSessions.get(sessionId);
+    if (targetHost && targetHost.isMock) {
+        scheduleMockHostReply(sessionId);
+    }
+}
+
+function recordSessionMessage(sessionId, message) {
+    let history = sessionMessages.get(sessionId);
+    if (!history) {
+        history = [];
+        sessionMessages.set(sessionId, history);
+    }
+    history.push(message);
+    if (history.length > MAX_MESSAGES_PER_SESSION) {
+        history.splice(0, history.length - MAX_MESSAGES_PER_SESSION);
+    }
+}
+
+function deliverMessageToEligibleClients(sessionId, message) {
+    for (const recipient of clientConnections.values()) {
+        if (!isClientEligibleForSession(recipient, sessionId)) continue;
+        sendJson(recipient.ws, 'newMessage', {
+            ...message,
+            isMe: recipient.id === message.senderId,
+        });
+    }
+}
+
+// --- Eligibility, Broadcast & Host-to-Host Proximity ---
+
+function isClientEligibleForSession(client, sessionId) {
+    const session = hostSessions.get(sessionId);
+    if (!session) return false;
+    if (client.hostSessionId === sessionId) return true;
+    if (!client.transientLocation) return false;
+    return getDistance(client.transientLocation, session.location) <= session.rangeMeters;
+}
+
+function updateClientEligibility(client, forceSend = false) {
+    const nextEligible = new Set();
+    for (const sessionId of hostSessions.keys()) {
+        if (isClientEligibleForSession(client, sessionId)) {
+            nextEligible.add(sessionId);
+        }
+    }
+
+    const changed = !areSetsEqual(client.eligibleSessionIds, nextEligible);
+    if (changed || forceSend) {
+        client.eligibleSessionIds = nextEligible;
+        sendJson(client.ws, 'eligibleSessionsUpdated', Array.from(nextEligible));
+    }
+}
+
+function updateAllClientsEligibility() {
+    for (const client of clientConnections.values()) {
+        updateClientEligibility(client, false);
+    }
+}
+
+function getPublicHostsList() {
+    return Array.from(hostSessions.values()).map(serializePublicHost);
+}
+
+function broadcastHosts() {
+    const hostsList = getPublicHostsList();
+    for (const client of clientConnections.values()) {
+        sendJson(client.ws, 'hostsUpdated', hostsList);
+    }
+}
+
+function checkAllHostToHostProximity() {
+    for (const observerClient of clientConnections.values()) {
+        if (observerClient.role !== 'host' || !observerClient.hostSessionId) continue;
+
+        const observerSession = hostSessions.get(observerClient.hostSessionId);
+        if (!observerSession) continue;
+
+        let nearbyHosts = hostProximityByHost.get(observerSession.id);
+        if (!nearbyHosts) {
+            nearbyHosts = new Set();
+            hostProximityByHost.set(observerSession.id, nearbyHosts);
+        }
+
+        for (const trackedHostId of nearbyHosts) {
+            if (!hostSessions.has(trackedHostId)) {
+                nearbyHosts.delete(trackedHostId);
+            }
+        }
+
+        for (const otherSession of hostSessions.values()) {
+            if (otherSession.id === observerSession.id) continue;
+
+            const distance = getDistance(observerSession.location, otherSession.location);
+            if (distance <= observerSession.rangeMeters) {
+                if (!nearbyHosts.has(otherSession.id)) {
+                    nearbyHosts.add(otherSession.id);
+                    sendJson(observerClient.ws, 'hostEnteredProximity', serializePublicHost(otherSession));
+                }
+            } else {
+                nearbyHosts.delete(otherSession.id);
+            }
+        }
+    }
+}
+
+// --- Mock Host Simulation (gated behind ENABLE_MOCK_USERS) ---
+
+function ensureSimulationStarted(seedLocation) {
+    if (!ENABLE_MOCK_USERS || simulationInterval) return;
+
+    generateMockHosts(seedLocation);
+    broadcastHosts();
+    updateAllClientsEligibility();
+    checkAllHostToHostProximity();
 
     simulationInterval = setInterval(() => {
-        moveMockUsers();
-        // Check proximity for all connected real users
-        connections.forEach((ws, userId) => {
-            const user = activeSessions.get(userId);
-            if (user) checkProximity(user);
-        });
+        moveMockHosts();
+        broadcastHosts();
+        updateAllClientsEligibility();
+        checkAllHostToHostProximity();
     }, SIMULATION_INTERVAL);
+    if (simulationInterval.unref) {
+        simulationInterval.unref();
+    }
 }
 
 function stopSimulation() {
@@ -225,98 +420,150 @@ function stopSimulation() {
         clearInterval(simulationInterval);
         simulationInterval = null;
     }
-    for (const [id, user] of activeSessions) {
-        if (user.isMock) {
-            activeSessions.delete(id);
+
+    for (const timer of mockReplyTimers) {
+        clearTimeout(timer);
+    }
+    mockReplyTimers.clear();
+
+    for (const [sessionId, session] of hostSessions) {
+        if (session.isMock) {
+            hostSessions.delete(sessionId);
+            sessionMessages.delete(sessionId);
+            hostProximityByHost.delete(sessionId);
+            for (const nearbySet of hostProximityByHost.values()) {
+                nearbySet.delete(sessionId);
+            }
         }
     }
-    proximityByUser.clear();
-    messages = [];
 }
 
-function generateMockUsers(currentUser) {
-    const baseLat = currentUser.location.lat;
-    const baseLng = currentUser.location.lng;
+function generateMockHosts(seedLocation) {
+    const baseLat = seedLocation.lat;
+    const baseLng = seedLocation.lng;
+    const latScale = 111320;
+    const lngScale = Math.max(1, 111320 * Math.cos((baseLat * Math.PI) / 180));
 
-    for (let i = 0; i < MOCK_USERS_COUNT; i++) {
-        const id = `user-${Math.random().toString(36).substr(2, 9)}`;
-        const lat = baseLat + (Math.random() - 0.5) * 0.01;
-        const lng = baseLng + (Math.random() - 0.5) * 0.01;
+    for (let i = 0; i < MOCK_HOSTS_COUNT; i++) {
+        const id = `mock-${crypto.randomBytes(4).toString('hex')}`;
+        // Place the first mock Host within ~100m so a solo Visitor can test an in-range chat immediately;
+        // place the rest 350m–900m away.
+        const distanceMeters = i === 0 ? 80 + Math.random() * 40 : 350 + Math.random() * 550;
+        const angle = Math.random() * 2 * Math.PI;
+        const lat = baseLat + (Math.sin(angle) * distanceMeters) / latScale;
+        const lng = baseLng + (Math.cos(angle) * distanceMeters) / lngScale;
 
-        activeSessions.set(id, {
+        const now = Date.now();
+        hostSessions.set(id, {
             id,
             location: { lat, lng },
-            startTime: new Date(Date.now() - Math.random() * 1000000),
-            endTime: new Date(Date.now() + Math.random() * 1000000),
+            rangeMeters: DEFAULT_RANGE_METERS,
+            startTime: new Date(now - Math.random() * 600000),
+            endTime: new Date(now + (30 + Math.random() * 60) * 60000),
             isMock: true,
         });
+        sessionMessages.set(id, []);
     }
-    broadcastUsers();
 }
 
-function moveMockUsers() {
-    activeSessions.forEach((user) => {
-        if (!user.isMock) return; // Don't move real users randomly
-
-        user.location.lat += (Math.random() - 0.5) * 0.0005;
-        user.location.lng += (Math.random() - 0.5) * 0.0005;
-    });
-    broadcastUsers();
-}
-
-function broadcastUsers() {
-    const usersList = Array.from(activeSessions.values());
-    connections.forEach((ws, userId) => {
-        if (activeSessions.has(userId) && ws.readyState === WebSocket.OPEN) {
-            ws.send(JSON.stringify({ type: 'usersUpdated', payload: usersList }));
-        }
-    });
-}
-
-function checkProximity(currentUser) {
-    let nearbySet = proximityByUser.get(currentUser.id);
-    if (!nearbySet) {
-        nearbySet = new Set();
-        proximityByUser.set(currentUser.id, nearbySet);
+function moveMockHosts() {
+    for (const session of hostSessions.values()) {
+        if (!session.isMock) continue;
+        session.location.lat += (Math.random() - 0.5) * 0.0003;
+        session.location.lng += (Math.random() - 0.5) * 0.0003;
     }
-
-    for (const trackedId of nearbySet) {
-        if (!activeSessions.has(trackedId)) {
-            nearbySet.delete(trackedId);
-        }
-    }
-
-    activeSessions.forEach((user) => {
-        if (user.id === currentUser.id) return;
-
-        const distance = getDistance(currentUser.location, user.location);
-
-        if (distance <= PROXIMITY_RADIUS) {
-            if (!nearbySet.has(user.id)) {
-                nearbySet.add(user.id);
-                // Notify current user
-                const ws = connections.get(currentUser.id);
-                if (ws && ws.readyState === WebSocket.OPEN) {
-                    ws.send(JSON.stringify({ type: 'userEnteredProximity', payload: user }));
-                }
-            }
-        } else {
-            nearbySet.delete(user.id);
-        }
-    });
 }
 
-// Haversine formula
+function scheduleMockHostReply(sessionId) {
+    const timer = setTimeout(() => {
+        mockReplyTimers.delete(timer);
+        const session = hostSessions.get(sessionId);
+        if (!session || !session.isMock) return;
+
+        const reply = {
+            id: crypto.randomUUID(),
+            sessionId,
+            senderId: session.id,
+            senderName: `Host ${session.id.slice(0, 4)}`,
+            isHostSender: true,
+            text: "Hey! Welcome to this session area — come say hi!",
+            timestamp: new Date().toISOString(),
+        };
+
+        recordSessionMessage(sessionId, reply);
+        deliverMessageToEligibleClients(sessionId, reply);
+    }, 1500);
+    if (timer.unref) {
+        timer.unref();
+    }
+    mockReplyTimers.add(timer);
+}
+
+// --- Validation, Serialization & Utility Helpers ---
+
+function isValidLocation(loc) {
+    return (
+        loc != null &&
+        typeof loc === 'object' &&
+        typeof loc.lat === 'number' &&
+        typeof loc.lng === 'number' &&
+        Number.isFinite(loc.lat) &&
+        Number.isFinite(loc.lng) &&
+        loc.lat >= -90 &&
+        loc.lat <= 90 &&
+        loc.lng >= -180 &&
+        loc.lng <= 180
+    );
+}
+
+function clampRange(rangeMeters) {
+    const parsed = Number(rangeMeters);
+    if (!Number.isFinite(parsed)) return DEFAULT_RANGE_METERS;
+    return Math.min(MAX_RANGE_METERS, Math.max(MIN_RANGE_METERS, Math.round(parsed)));
+}
+
+function clampDuration(durationMinutes) {
+    const parsed = Number(durationMinutes);
+    if (!Number.isFinite(parsed)) return DEFAULT_DURATION_MINUTES;
+    return Math.min(MAX_DURATION_MINUTES, Math.max(MIN_DURATION_MINUTES, Math.round(parsed)));
+}
+
+function serializePublicHost(session) {
+    return {
+        id: session.id,
+        location: { lat: session.location.lat, lng: session.location.lng },
+        rangeMeters: session.rangeMeters,
+        startTime: session.startTime instanceof Date ? session.startTime.toISOString() : session.startTime,
+        endTime: session.endTime instanceof Date ? session.endTime.toISOString() : session.endTime,
+        isMock: Boolean(session.isMock),
+    };
+}
+
+function sendJson(ws, type, payload) {
+    if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type, payload }));
+    }
+}
+
+function areSetsEqual(a, b) {
+    if (a.size !== b.size) return false;
+    for (const item of a) {
+        if (!b.has(item)) return false;
+    }
+    return true;
+}
+
+// Haversine formula (meters)
 function getDistance(loc1, loc2) {
     const R = 6371e3;
-    const φ1 = loc1.lat * Math.PI / 180;
-    const φ2 = loc2.lat * Math.PI / 180;
-    const Δφ = (loc2.lat - loc1.lat) * Math.PI / 180;
-    const Δλ = (loc2.lng - loc1.lng) * Math.PI / 180;
+    const φ1 = (loc1.lat * Math.PI) / 180;
+    const φ2 = (loc2.lat * Math.PI) / 180;
+    const Δφ = ((loc2.lat - loc1.lat) * Math.PI) / 180;
+    const Δλ = ((loc2.lng - loc1.lng) * Math.PI) / 180;
 
-    const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-        Math.cos(φ1) * Math.cos(φ2) *
-        Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+    const a =
+        Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+        Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
     const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
     return R * c;
