@@ -57,7 +57,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
 ### Codebase Hygiene & Developer Experience
 - [x] **Refactor/rename `mockBackend.js`** (`client/src/services/sessionService.js`)
   - Rename to a clearer name like `sessionService.js` now that it communicates with the real WebSocket server.
-- [ ] **Clean up unused dependencies & leftover template files**
+- [x] **Clean up unused dependencies & leftover template files**
   - Remove unused `date-fns` from `client/package.json` (or use it for formatting countdowns/timestamps).
   - Delete unused `client/src/App.css` and stale `client/build_log.txt`.
   - Replace the default Vite `client/README.md` and add a root `README.md` with setup instructions.

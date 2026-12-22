@@ -1,16 +1,31 @@
-# React + Vite
+# DanceEverywhere Client
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React + Vite + Leaflet frontend for **DanceEverywhere**, a privacy-first real-time dance session discovery app.
 
-Currently, two official plugins are available:
+## Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) (or [oxc](https://oxc.rs) when used in [rolldown-vite](https://vite.dev/guide/rolldown)) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+- React 19 + Vite 7
+- Tailwind CSS
+- Leaflet / React Leaflet
+- `lucide-react` icons
+- Native WebSocket client (`src/services/socketService.js` and `src/services/sessionService.js`)
 
-## React Compiler
+## Environment Variables
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Optional variables (can be placed in `client/.env.local`):
 
-## Expanding the ESLint configuration
+- `VITE_WS_URL` — Full WebSocket server URL (e.g. `wss://api.example.com`). Overrides host/port detection.
+- `VITE_WS_PORT` — WebSocket port when deriving the URL from `window.location.hostname` (defaults to `8080`).
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+## Scripts
+
+Run from `client/` (or via `--workspace=client` from the repo root):
+
+```bash
+npm run dev      # Start Vite dev server
+npm run build    # Build production bundle to dist/
+npm run lint     # Run ESLint
+npm run preview  # Preview the production build locally
+```
+
+See the root [README.md](../README.md) and [Privacy, Roles, and Session Requirements](../documentation/privacy-and-session-requirements.md) for architecture and privacy invariants.
