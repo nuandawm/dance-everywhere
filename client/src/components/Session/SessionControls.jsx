@@ -55,7 +55,7 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
         const isAtMaxDuration = remainingMs !== null && remainingMs >= MAX_SESSION_MS - 60000;
 
         return (
-            <div className="bg-white/10 backdrop-blur-md p-6 rounded-2xl border border-violet-400/30 shadow-xl">
+            <div className="bg-white/10 backdrop-blur-md p-4 sm:p-6 rounded-2xl border border-violet-400/30 shadow-xl">
                 <div className="flex items-center justify-between mb-3 gap-3">
                     <h2 className="text-xl font-bold text-white flex items-center gap-2 min-w-0">
                         <span className="w-3 h-3 bg-green-500 rounded-full animate-pulse shrink-0"></span>
@@ -67,7 +67,7 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                     {remainingMs !== null ? (
                         <div
                             aria-live="polite"
-                            className={`px-3 py-1 rounded-full font-mono text-sm font-bold flex items-center gap-1.5 border ${
+                            className={`px-3 py-1 rounded-full font-mono text-sm font-bold flex items-center gap-1.5 border shrink-0 ${
                                 isLowTime
                                     ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
                                     : 'bg-violet-500/20 text-violet-100 border-violet-400/30'
@@ -77,7 +77,7 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                             <span>{formatCountdown(remainingMs)}</span>
                         </div>
                     ) : (
-                        <Clock className="text-white/60" size={20} />
+                        <Clock className="text-white/60 shrink-0" size={20} />
                     )}
                 </div>
 
@@ -146,9 +146,9 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
     }
 
     return (
-        <div className="bg-white/10 backdrop-blur-md p-6 rounded-2xl border border-white/20 shadow-xl">
-            <div className="flex items-center justify-between gap-3 mb-4">
-                <div className="flex items-center gap-3">
+        <div className="bg-white/10 backdrop-blur-md p-4 sm:p-6 rounded-2xl border border-white/20 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 mb-4">
+                <div className="flex items-center gap-3 min-w-0">
                     <div className="p-3 bg-violet-500/20 rounded-lg text-violet-300">
                         <MapPin size={24} />
                     </div>

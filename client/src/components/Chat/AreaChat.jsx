@@ -23,10 +23,16 @@ const AreaChat = ({
     onReport,
 }) => {
     const [inputText, setInputText] = useState('');
-    const messagesEndRef = useRef(null);
+    const messagesContainerRef = useRef(null);
 
     const scrollToBottom = () => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+        const container = messagesContainerRef.current;
+        if (!container) return;
+        if (typeof container.scrollTo === 'function') {
+            container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' });
+        } else {
+            container.scrollTop = container.scrollHeight;
+        }
     };
 
     useEffect(() => {
@@ -43,7 +49,7 @@ const AreaChat = ({
 
     if (eligibleSessions.length === 0) {
         return (
-            <div className="h-full flex flex-col items-center justify-center text-white/40 p-8 text-center border border-white/10 rounded-2xl bg-white/5 backdrop-blur-sm">
+            <div className="h-full flex-1 min-h-0 flex flex-col items-center justify-center text-white/40 p-6 sm:p-8 text-center border border-white/10 rounded-2xl bg-white/5 backdrop-blur-sm">
                 <Lock size={44} className="mb-4 opacity-60 text-violet-300" />
                 <h3 className="text-lg font-semibold text-white/80 mb-2">Session Chat Locked</h3>
                 <p className="text-sm max-w-xs">
@@ -61,7 +67,7 @@ const AreaChat = ({
     const selectedSession = eligibleSessions.find((session) => session.id === selectedSessionId) || null;
 
     return (
-        <div className="h-full flex flex-col bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
+        <div className="h-full flex-1 min-h-0 flex flex-col bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
             <div className="p-4 border-b border-white/10 bg-white/5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                     <h3 className="text-white font-bold flex items-center gap-2">
@@ -152,7 +158,7 @@ const AreaChat = ({
                 </div>
             )}
 
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 custom-scrollbar">
+            <div ref={messagesContainerRef} className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 custom-scrollbar">
                 {messages.length === 0 ? (
                     <div className="text-center text-white/30 mt-10">
                         <p>No messages yet.</p>
@@ -231,7 +237,6 @@ const AreaChat = ({
                         </div>
                     ))
                 )}
-                <div ref={messagesEndRef} />
             </div>
 
             <form onSubmit={handleSend} className="p-4 bg-white/5 border-t border-white/10">

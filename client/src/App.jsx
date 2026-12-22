@@ -546,26 +546,28 @@ function App() {
       )}
 
       {/* Header */}
-      <header className="w-full z-50 p-4 flex items-center justify-between bg-gray-900/50 backdrop-blur-md border-b border-white/10">
-        <div className="flex items-center gap-3">
-          <div className="p-2 bg-violet-600 rounded-lg shadow-lg shadow-violet-500/20">
-            <Radar size={24} className="text-white" />
+      <header className="w-full shrink-0 z-50 px-3 py-2.5 sm:p-4 flex flex-wrap items-center justify-between gap-2 bg-gray-900/50 backdrop-blur-md border-b border-white/10">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+          <div className="p-1.5 sm:p-2 bg-violet-600 rounded-lg shadow-lg shadow-violet-500/20 shrink-0">
+            <Radar className="w-4 h-4 sm:w-6 sm:h-6 text-white" />
           </div>
-          <h1 className="text-xl font-bold tracking-tight">
+          <h1 className="text-[15px] sm:text-xl font-bold tracking-tight whitespace-nowrap">
             Dance<span className="text-violet-400">Everywhere</span>
           </h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center justify-end gap-1 sm:gap-2 flex-wrap min-w-0 ml-auto">
           {totalBlockedCount > 0 && (
             <button
               type="button"
               onClick={handleClearBlocked}
               title="Clear blocked sessions and senders on this device"
-              className="px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-white/70 border border-white/15 text-[11px] font-medium flex items-center gap-1 transition-colors"
+              aria-label={`Clear ${totalBlockedCount} blocked items`}
+              className="h-7 px-2 sm:h-auto sm:px-2.5 sm:py-1 rounded-full bg-white/5 hover:bg-white/10 text-white/70 border border-white/15 text-[11px] font-medium flex items-center gap-1 shrink-0 transition-colors"
             >
-              <ShieldOff size={12} />
-              <span>Blocked ({totalBlockedCount}) · Clear</span>
+              <ShieldOff size={12} className="shrink-0" />
+              <span className="sm:hidden">{totalBlockedCount}</span>
+              <span className="hidden sm:inline">Blocked ({totalBlockedCount}) · Clear</span>
             </button>
           )}
 
@@ -574,7 +576,7 @@ function App() {
             onClick={handleOpenProfile}
             title="Edit optional guest nickname & avatar"
             aria-label="Edit guest profile"
-            className="px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-white/80 border border-white/10 text-[11px] font-medium flex items-center gap-1.5 max-w-[120px] transition-colors"
+            className="h-7 w-7 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1 rounded-full bg-white/5 hover:bg-white/10 text-white/80 border border-white/10 text-[11px] font-medium flex items-center justify-center sm:justify-start gap-1.5 sm:max-w-[120px] shrink-0 transition-colors"
           >
             {guestProfile.avatar ? (
               <span aria-hidden="true">{guestProfile.avatar}</span>
@@ -591,7 +593,7 @@ function App() {
             onClick={handleToggleSound}
             title={soundEnabled ? 'Mute Host proximity alerts' : 'Enable Host proximity alert sound'}
             aria-label={soundEnabled ? 'Mute Host proximity alerts' : 'Enable Host proximity alert sound'}
-            className={`p-1.5 rounded-full border text-xs transition-colors ${
+            className={`h-7 w-7 sm:h-auto sm:w-auto sm:p-1.5 rounded-full border text-xs flex items-center justify-center shrink-0 transition-colors ${
               soundEnabled
                 ? 'bg-violet-500/20 text-violet-200 border-violet-400/40'
                 : 'bg-white/5 text-white/50 border-white/10 hover:text-white/80'
@@ -602,16 +604,18 @@ function App() {
 
           {connectionStatus === 'connected' ? (
             <span
-              className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-400/20 text-[11px] font-medium flex items-center gap-1.5"
+              className="h-7 w-7 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-400/20 text-[11px] font-medium flex items-center justify-center gap-1.5 shrink-0"
               title="Connected to server"
+              aria-label="Connected to server"
             >
               <Wifi size={12} />
               <span className="hidden sm:inline">Online</span>
             </span>
           ) : connectionStatus === 'connecting' || connectionStatus === 'reconnecting' ? (
             <span
-              className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-[11px] font-medium flex items-center gap-1.5 animate-pulse"
+              className="h-7 w-7 sm:h-auto sm:w-auto sm:px-2.5 sm:py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-[11px] font-medium flex items-center justify-center gap-1.5 animate-pulse shrink-0"
               title="Reconnecting to server"
+              aria-label="Reconnecting to server"
             >
               <WifiOff size={12} />
               <span className="hidden sm:inline">Reconnecting…</span>
@@ -620,23 +624,25 @@ function App() {
             <button
               type="button"
               onClick={() => sessionService.reconnect()}
-              className="px-2.5 py-1 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-200 border border-red-400/30 text-[11px] font-medium flex items-center gap-1.5 transition-colors"
+              className="h-7 px-2 sm:h-auto sm:px-2.5 sm:py-1 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-200 border border-red-400/30 text-[11px] font-medium flex items-center gap-1 sm:gap-1.5 shrink-0 transition-colors"
               title="Disconnected — click to retry"
+              aria-label="Offline — click to retry"
             >
-              <WifiOff size={12} />
-              <span>Offline · Retry</span>
+              <WifiOff size={12} className="shrink-0" />
+              <span className="sm:hidden">Retry</span>
+              <span className="hidden sm:inline">Offline · Retry</span>
             </button>
           )}
 
           {currentUser ? (
-            <span className="px-3 py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-xs font-medium flex items-center gap-1.5">
-              <Radio size={12} className="text-amber-300 animate-pulse" />
+            <span className="h-7 px-2 sm:h-auto sm:px-3 sm:py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <Radio size={12} className="text-amber-300 animate-pulse shrink-0" />
               <span className="hidden sm:inline">Hosting · Discoverable</span>
               <span className="sm:hidden">Hosting</span>
             </span>
           ) : (
-            <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 text-xs font-medium flex items-center gap-1.5">
-              <EyeOff size={12} />
+            <span className="h-7 px-2 sm:h-auto sm:px-3 sm:py-1 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 text-[11px] sm:text-xs font-medium flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <EyeOff size={12} className="shrink-0" />
               <span className="hidden sm:inline">Visitor · Private</span>
               <span className="sm:hidden">Private</span>
             </span>
@@ -644,16 +650,21 @@ function App() {
         </div>
       </header>
 
-      <main className="flex-1 relative overflow-hidden">
+      <main className="flex-1 min-h-0 relative overflow-hidden">
         {/* Session & Chat Tab */}
-        <div className={`absolute inset-0 flex flex-col p-4 gap-4 transition-opacity duration-300 ${activeTab === 'session' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
-          <SessionControls
-            currentUser={currentUser}
-            onStartSession={handleStartSession}
-            onExtendSession={(minutes) => sessionService.extendSession(minutes)}
-            onStopSession={handleStopSession}
-          />
-          <div className="flex-1 min-h-0">
+        <div
+          data-testid="session-tab-panel"
+          className={`absolute inset-0 flex flex-col p-3 sm:p-4 gap-3 sm:gap-4 overflow-y-auto overscroll-contain custom-scrollbar transition-opacity duration-300 ${activeTab === 'session' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}
+        >
+          <div className="shrink-0">
+            <SessionControls
+              currentUser={currentUser}
+              onStartSession={handleStartSession}
+              onExtendSession={(minutes) => sessionService.extendSession(minutes)}
+              onStopSession={handleStopSession}
+            />
+          </div>
+          <div className="flex-1 min-h-[280px] flex flex-col">
             <AreaChat
               eligibleSessions={eligibleSessions}
               selectedSessionId={effectiveSelectedSessionId}
@@ -687,7 +698,7 @@ function App() {
       </main>
 
       {/* Bottom Navigation */}
-      <nav className="w-full bg-gray-900 border-t border-white/10 p-2 pb-safe">
+      <nav className="w-full shrink-0 relative z-20 bg-gray-900 border-t border-white/10 p-2 pb-safe">
         <div className="flex justify-around items-center">
           <button
             onClick={() => setActiveTab('session')}
