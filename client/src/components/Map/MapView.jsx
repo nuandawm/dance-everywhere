@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, CircleMarker, useMap } from 'react-leaflet';
+import { Crosshair, AlertTriangle } from 'lucide-react';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
@@ -19,7 +20,7 @@ L.Marker.prototype.options.icon = DefaultIcon;
 const GEOLOCATION_OPTIONS = {
     enableHighAccuracy: true,
     timeout: 10000,
-    maximumAge: 60000,
+    maximumAge: 10000,
 };
 
 const UNSUPPORTED_GEO_MESSAGE = 'Geolocation is not supported by your browser.';
@@ -45,17 +46,24 @@ function formatRange(meters) {
     return `${meters}m`;
 }
 
-// Component to center map on user
-function MapUpdater({ center }) {
+// Center map on the user's initial fix or when the user explicitly clicks Recenter
+function MapUpdater({ center, recenterCount }) {
     const map = useMap();
+    const hasCenteredRef = useRef(false);
+    const lastRecenterRef = useRef(recenterCount);
     const lat = center?.[0];
     const lng = center?.[1];
 
     useEffect(() => {
-        if (lat != null && lng != null) {
+        if (lat == null || lng == null) return;
+
+        const shouldRecenter = recenterCount !== lastRecenterRef.current;
+        if (!hasCenteredRef.current || shouldRecenter) {
+            hasCenteredRef.current = true;
+            lastRecenterRef.current = recenterCount;
             map.flyTo([lat, lng], 15);
         }
-    }, [lat, lng, map]);
+    }, [lat, lng, recenterCount, map]);
 
     return null;
 }
@@ -90,6 +98,8 @@ const MapView = ({
     const [detectedPosition, setDetectedPosition] = useState(null);
     const [geoError, setGeoError] = useState(() => (!navigator.geolocation ? UNSUPPORTED_GEO_MESSAGE : null));
     const [isLocating, setIsLocating] = useState(() => Boolean(navigator.geolocation) && !currentUser);
+    const [watchAttempt, setWatchAttempt] = useState(0);
+    const [recenterCount, setRecenterCount] = useState(0);
     const isMountedRef = useRef(true);
 
     useEffect(() => {
@@ -118,15 +128,13 @@ const MapView = ({
     }, [onLocationError]);
 
     useEffect(() => {
-        if (currentUser) return;
-
         if (!navigator.geolocation) {
             if (onLocationError) onLocationError(UNSUPPORTED_GEO_MESSAGE);
             return;
         }
 
         let cancelled = false;
-        navigator.geolocation.getCurrentPosition(
+        const watchId = navigator.geolocation.watchPosition(
             (pos) => {
                 if (!cancelled) handleGeoSuccess(pos);
             },
@@ -138,8 +146,9 @@ const MapView = ({
 
         return () => {
             cancelled = true;
+            navigator.geolocation.clearWatch(watchId);
         };
-    }, [currentUser, handleGeoError, handleGeoSuccess, onLocationError]);
+    }, [watchAttempt, handleGeoError, handleGeoSuccess, onLocationError]);
 
     const handleRetryLocation = () => {
         if (!navigator.geolocation) {
@@ -152,12 +161,7 @@ const MapView = ({
         setIsLocating(true);
         setGeoError(null);
         if (onLocationError) onLocationError(null);
-
-        navigator.geolocation.getCurrentPosition(
-            handleGeoSuccess,
-            handleGeoError,
-            GEOLOCATION_OPTIONS
-        );
+        setWatchAttempt((attempt) => attempt + 1);
     };
 
     const currentLat = currentUser?.location?.lat;
@@ -197,14 +201,40 @@ const MapView = ({
     }
 
     return (
-        <div className="h-full w-full rounded-xl overflow-hidden shadow-2xl border border-white/10">
+        <div className="relative h-full w-full rounded-xl overflow-hidden shadow-2xl border border-white/10">
+            {geoError && (
+                <div className="absolute top-3 left-3 right-3 z-[1000] flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-gray-900/90 backdrop-blur-md border border-amber-400/40 text-amber-100 text-xs shadow-lg">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <AlertTriangle size={14} className="text-amber-300 shrink-0" />
+                        <span className="truncate">{geoError}</span>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={handleRetryLocation}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/30 text-amber-100 font-semibold shrink-0 transition-colors"
+                    >
+                        Retry
+                    </button>
+                </div>
+            )}
+
+            <button
+                type="button"
+                onClick={() => setRecenterCount((c) => c + 1)}
+                title="Recenter on my location"
+                aria-label="Recenter on my location"
+                className="absolute bottom-5 right-4 z-[1000] p-2.5 rounded-full bg-gray-900/90 hover:bg-gray-800 text-white border border-white/20 shadow-lg backdrop-blur-md transition-colors"
+            >
+                <Crosshair size={18} />
+            </button>
+
             <MapContainer center={position} zoom={15} style={{ height: '100%', width: '100%' }}>
                 <TileLayer
                     attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
                     url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
                     className="map-tiles"
                 />
-                <MapUpdater center={position} />
+                <MapUpdater center={position} recenterCount={recenterCount} />
                 <MapInvalidator isActive={isActive} />
 
                 {/* Visitor's own position — strictly local, never visible to anyone else */}

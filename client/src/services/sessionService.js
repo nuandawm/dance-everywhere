@@ -46,6 +46,24 @@ function parseMessageDates(msg) {
   };
 }
 
+const LOCATION_THROTTLE_MS = 3000;
+const LOCATION_MIN_DISTANCE_METERS = 10;
+
+function getDistanceMeters(loc1, loc2) {
+  const R = 6371e3;
+  const phi1 = (loc1.lat * Math.PI) / 180;
+  const phi2 = (loc2.lat * Math.PI) / 180;
+  const dPhi = ((loc2.lat - loc1.lat) * Math.PI) / 180;
+  const dLambda = ((loc2.lng - loc1.lng) * Math.PI) / 180;
+
+  const a =
+    Math.sin(dPhi / 2) * Math.sin(dPhi / 2) +
+    Math.cos(phi1) * Math.cos(phi2) * Math.sin(dLambda / 2) * Math.sin(dLambda / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c;
+}
+
 class SessionService extends EventEmitter {
   constructor() {
     super();
@@ -53,6 +71,8 @@ class SessionService extends EventEmitter {
     this.hostSessions = [];
     this.eligibleSessionIds = [];
     this.lastKnownLocation = null;
+    this.lastSentLocation = null;
+    this.lastSentAt = 0;
 
     // Connect to WebSocket
     socketService.connect();
@@ -106,6 +126,8 @@ class SessionService extends EventEmitter {
   // Start a public Host session (explicitly opt in to sharing location & range)
   startSession(userLocation, durationMinutes, rangeMeters) {
     this.lastKnownLocation = userLocation;
+    this.lastSentLocation = userLocation;
+    this.lastSentAt = Date.now();
     socketService.send('startSession', { userLocation, durationMinutes, rangeMeters });
   }
 
@@ -123,12 +145,24 @@ class SessionService extends EventEmitter {
   }
 
   // Update current user's location (Host updates public pin; Visitor is transient & private)
-  updateLocation(location) {
+  updateLocation(location, { force = false } = {}) {
     if (!location) return;
     this.lastKnownLocation = location;
     if (this.currentUser) {
       this.currentUser = { ...this.currentUser, location };
     }
+
+    const now = Date.now();
+    const shouldSend =
+      force ||
+      !this.lastSentLocation ||
+      now - this.lastSentAt >= LOCATION_THROTTLE_MS ||
+      getDistanceMeters(this.lastSentLocation, location) >= LOCATION_MIN_DISTANCE_METERS;
+
+    if (!shouldSend) return;
+
+    this.lastSentLocation = location;
+    this.lastSentAt = now;
     socketService.send('updateLocation', { location });
   }
 

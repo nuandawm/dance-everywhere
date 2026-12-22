@@ -35,7 +35,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
 ### Core Real-Time & Location Functionality
 - [x] **Real multi-user Host/Visitor sessions & range-gated session chat** (`server/index.js`, `client/src/`)
   - Separate public Host sessions from private transient Visitor state; broadcast only active Hosts; add configurable Host session range and pre-share Host warning; enforce server-side range-gated per-Host session chat (read and write); auto-expire Host sessions; emit zero Visitor proximity alerts or presence signals.
-- [ ] **Continuous live location tracking** (`client/src/components/Map/MapView.jsx`, `client/src/services/mockBackend.js`)
+- [x] **Continuous live location tracking** (`client/src/components/Map/MapView.jsx`, `client/src/services/sessionService.js`)
   - Use `navigator.geolocation.watchPosition` and send throttled `updateLocation` events. Visitor updates must remain strictly local + transient server-side range checks (never stored, logged, or broadcast), while Host updates move their live session pin.
 - [ ] **Automatic session expiration & live countdown timer** (`server/index.js`, `client/src/components/Session/SessionControls.jsx`)
   - Server-side automatic Host session expiration when `endTime` is reached is implemented; remaining work is displaying a live countdown timer (plus an option to extend) in the Live Host Session card.
