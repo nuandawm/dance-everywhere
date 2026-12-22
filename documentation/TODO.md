@@ -53,6 +53,9 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - Allow Hosts to tag sessions with dance styles/genres (e.g., salsa, hip-hop, breaking, swing), skill level, or a short status/spot note, and filter nearby Host sessions on the map.
 - [x] **Privacy & safety controls**
   - Configurable Host session range and strict Visitor non-discoverability are implemented; remaining items are optional Host location fuzzing (approximate area vs. exact pin) and basic block/report controls.
+- [ ] **Make Map the default primary tab and Session the secondary tab** (`client/src/App.jsx`, `client/src/__tests__/AppLayout.test.jsx`)
+  - Change the initial `activeTab` state from `'session'` to `'map'` so users land on the Map immediately when opening the app (letting them see nearby sessions first before creating one).
+  - Swap the bottom navigation order so **Map** is the first (primary) tab and **Session** (create session & chat) is the secondary tab where Map currently sits, and update any layout tests or copy referencing the old tab order.
 
 ### Codebase Hygiene & Developer Experience
 - [x] **Refactor/rename `mockBackend.js`** (`client/src/services/sessionService.js`)
@@ -71,3 +74,11 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
     - Persist active (non-expired) Host session metadata and recent per-session chat messages across server restarts, immediately deleting rows when a Host session stops or expires (no post-session Host location history).
     - Store durable moderation records (such as block/report logs) once safety controls are implemented.
   - **Privacy invariants** ([privacy-and-session-requirements.md](./privacy-and-session-requirements.md)): Visitor coordinates must never be persisted or logged, and stored/broadcast chat messages must exclude sender coordinates, distance, or location-derived metadata.
+- [ ] **Local GeoLite2 IP geolocation plausibility check** (`server/index.js`, `client/src/`)
+  - Inspect the client IP transiently from the WebSocket upgrade request (`req` / `x-forwarded-for` behind Render's proxy) using an offline MaxMind GeoLite2-City database so IPs are never sent to third-party APIs, logged, or persisted (preserving [privacy-and-session-requirements.md](./privacy-and-session-requirements.md)).
+  - Cross-check claimed coordinates on `startSession` (and optionally `updateLocation`) against the coarse IP location with a generous radius (~300–500 km to accommodate mobile CGNAT), returning a clear message (e.g., ask to disable VPN to host) or flagging mismatches; optionally block/flag datacenter/hosting ASNs.
+- [ ] **Impossible-travel velocity checks & per-IP session rate limit** (`server/index.js`)
+  - Track transient in-memory `{ lastLocation, lastTimestamp }` per client and reject/ignore `updateLocation` jumps implying impossible travel speeds (allowing a brief grace window for initial GPS lock).
+  - Enforce a strict per-IP active Host session limit (e.g., 1 active session per IP) plus a creation cooldown/travel check before the same IP can open a session elsewhere — multiple users creating sessions from the exact same IP is treated as an edge case, and because they can already see the existing session on the map, preventing or flagging a duplicate session from the same IP is acceptable.
+- [ ] **Report-threshold auto-removal for spoofed local sessions** (`server/index.js`, `client/src/App.jsx`)
+  - Add/refine a report reason for fake or spoofed locations (e.g., `"Host not actually at this location"`) and automatically hide or end a Host session once *N* distinct IPs report it, keeping any IP deduplication hashes strictly transient in memory and never storing reporter coordinates.
