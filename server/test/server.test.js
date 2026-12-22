@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const WebSocket = require('ws');
 const { createServer, getDistance } = require('../index');
+const { extractClientIp, isPrivateOrLocalIp, isHostingOrganization } = require('../geoIp');
 
 const HOST_LOC = { lat: 40.7128, lng: -74.0060 };
 // ~100m north of HOST_LOC
@@ -12,9 +13,9 @@ const FAR_LOC = { lat: 40.7308, lng: -74.0060 };
 // ~500m east of HOST_LOC (separate overlapping/non-overlapping test spot)
 const HOST_TWO_LOC = { lat: 40.7128, lng: -74.0001 };
 
-function createTestClient(port) {
+function createTestClient(port, { headers } = {}) {
     return new Promise((resolve, reject) => {
-        const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+        const ws = new WebSocket(`ws://127.0.0.1:${port}`, headers ? { headers } : undefined);
         const events = [];
         const waiters = [];
 
@@ -108,19 +109,20 @@ describe('DanceEverywhere Server Privacy & Session Tests', () => {
     let server;
     const clients = [];
 
-    async function setup({ logger } = {}) {
+    async function setup({ logger, ...serverOptions } = {}) {
         const logs = [];
         const testLogger = logger || {
             log: (...args) => logs.push(args.join(' ')),
+            warn: (...args) => logs.push(args.join(' ')),
             error: (...args) => logs.push(args.join(' ')),
         };
-        server = createServer({ port: 0, enableMockUsers: false, logger: testLogger });
+        server = createServer({ port: 0, enableMockUsers: false, logger: testLogger, ...serverOptions });
         await new Promise((resolve) => server.wss.once('listening', resolve));
         return { port: server.port, logs };
     }
 
-    async function connect(port) {
-        const client = await createTestClient(port);
+    async function connect(port, options) {
+        const client = await createTestClient(port, options);
         clients.push(client);
         await client.waitFor((e) => e.type === 'hostsUpdated', 2000, 'initial hostsUpdated');
         return client;
@@ -467,5 +469,143 @@ describe('DanceEverywhere Server Privacy & Session Tests', () => {
         // Allow several heartbeat intervals; ws auto-replies with pong so the socket stays open
         await delay(120);
         assert.equal(client.ws.readyState, WebSocket.OPEN);
+    });
+
+    it('extractClientIp handles single IPs, spoofed x-forwarded-for, IPv4-mapped IPv6, and trustProxy', () => {
+        assert.equal(
+            extractClientIp({ headers: { 'x-forwarded-for': '203.0.113.10' }, socket: { remoteAddress: '10.0.0.1' } }),
+            '203.0.113.10'
+        );
+        // Ignore spoofed leftmost IP; pick rightmost non-private IP before internal proxy hop
+        assert.equal(
+            extractClientIp({
+                headers: { 'x-forwarded-for': '198.51.100.99, 203.0.113.42, 10.0.0.5' },
+                socket: { remoteAddress: '127.0.0.1' },
+            }),
+            '203.0.113.42'
+        );
+        assert.equal(
+            extractClientIp({
+                headers: { 'x-forwarded-for': '::ffff:203.0.113.7' },
+                socket: { remoteAddress: '::1' },
+            }),
+            '203.0.113.7'
+        );
+        assert.equal(
+            extractClientIp(
+                { headers: { 'x-forwarded-for': '203.0.113.10' }, socket: { remoteAddress: '::ffff:198.51.100.2' } },
+                { trustProxy: false }
+            ),
+            '198.51.100.2'
+        );
+        assert.equal(isPrivateOrLocalIp('10.0.0.1'), true);
+        assert.equal(isPrivateOrLocalIp('100.64.0.1'), true);
+        assert.equal(isPrivateOrLocalIp('203.0.113.10'), false);
+        assert.equal(isHostingOrganization('DigitalOcean, LLC'), true);
+        assert.equal(isHostingOrganization('Comcast Cable Communications'), false);
+    });
+
+    it('allows startSession when claimed GPS is within GeoIP maxDistanceKm', async () => {
+        const { port } = await setup({
+            geoIpLookup: (ip) => (ip === '203.0.113.10' ? { lat: 40.75, lng: -73.99, accuracyRadiusKm: 20, isHostingAsn: false } : null),
+            geoIpMaxDistanceKm: 500,
+        });
+        const host = await connect(port, { headers: { 'x-forwarded-for': '203.0.113.10' } });
+
+        host.send('startSession', { userLocation: HOST_LOC, durationMinutes: 30, rangeMeters: 500 });
+        const session = (await host.waitFor((e) => e.type === 'sessionUpdated' && e.payload?.id)).payload;
+        assert.ok(session.id);
+        assert.equal(host.events.find((e) => e.type === 'sessionError'), undefined);
+    });
+
+    it('rejects startSession with LOCATION_IP_MISMATCH without leaking IP, coords, or distance', async () => {
+        const paris = { lat: 48.8566, lng: 2.3522 };
+        const { port, logs } = await setup({
+            geoIpLookup: (ip) => (ip === '203.0.113.55' ? { lat: paris.lat, lng: paris.lng, accuracyRadiusKm: 20, isHostingAsn: false } : null),
+            geoIpMaxDistanceKm: 500,
+        });
+        const host = await connect(port, { headers: { 'x-forwarded-for': '203.0.113.55' } });
+        const observer = await connect(port);
+
+        host.send('startSession', { userLocation: HOST_LOC, durationMinutes: 30, rangeMeters: 500 });
+        const err = await host.waitFor((e) => e.type === 'sessionError');
+        assert.equal(err.payload.code, 'LOCATION_IP_MISMATCH');
+        assert.match(err.payload.message, /VPN/i);
+
+        await delay(50);
+        assert.equal(server.getInternalStatsForTests().hostSessionCount, 0);
+        assert.equal(observer.events.every((e) => e.type !== 'hostsUpdated' || e.payload.length === 0), true);
+
+        const combined = JSON.stringify(err) + '\n' + logs.join('\n');
+        for (const secret of ['203.0.113.55', '48.8566', '2.3522', '40.7128', '-74.006']) {
+            assert.equal(combined.includes(secret), false, `GeoIP error/log leaked "${secret}"`);
+        }
+    });
+
+    it('allows startSession when MaxMind accuracyRadiusKm covers the IP-to-GPS distance', async () => {
+        // ~600km apart, exceeds 500km default but within accuracyRadiusKm=800
+        const { port } = await setup({
+            geoIpLookup: (ip) => (ip === '203.0.113.77' ? { lat: 45.5, lng: -73.5, accuracyRadiusKm: 800, isHostingAsn: false } : null),
+            geoIpMaxDistanceKm: 500,
+        });
+        const host = await connect(port, { headers: { 'x-forwarded-for': '203.0.113.77' } });
+
+        host.send('startSession', { userLocation: HOST_LOC, durationMinutes: 30, rangeMeters: 500 });
+        const session = (await host.waitFor((e) => e.type === 'sessionUpdated' && e.payload?.id)).payload;
+        assert.ok(session.id);
+    });
+
+    it('rejects startSession with HOSTING_NETWORK_BLOCKED for hosting/VPN ASNs', async () => {
+        const { port } = await setup({
+            geoIpLookup: (ip) => (ip === '203.0.113.88' ? { lat: HOST_LOC.lat, lng: HOST_LOC.lng, accuracyRadiusKm: 10, isHostingAsn: true } : null),
+            geoIpBlockHostingAsn: true,
+        });
+        const host = await connect(port, { headers: { 'x-forwarded-for': '203.0.113.88' } });
+
+        host.send('startSession', { userLocation: HOST_LOC, durationMinutes: 30, rangeMeters: 500 });
+        const err = await host.waitFor((e) => e.type === 'sessionError');
+        assert.equal(err.payload.code, 'HOSTING_NETWORK_BLOCKED');
+        assert.equal(server.getInternalStatsForTests().hostSessionCount, 0);
+    });
+
+    it('silently drops spoofed remote Visitor updateLocation without unlocking chat or alerting Host', async () => {
+        const { port, logs } = await setup({
+            geoIpLookup: (ip) => {
+                if (ip === '203.0.113.11') return { lat: HOST_LOC.lat, lng: HOST_LOC.lng, accuracyRadiusKm: 20, isHostingAsn: false };
+                if (ip === '203.0.113.99') return { lat: 48.8566, lng: 2.3522, accuracyRadiusKm: 20, isHostingAsn: false };
+                return null;
+            },
+            geoIpMaxDistanceKm: 500,
+        });
+        const host = await connect(port, { headers: { 'x-forwarded-for': '203.0.113.11' } });
+        const remoteVisitor = await connect(port, { headers: { 'x-forwarded-for': '203.0.113.99' } });
+
+        host.send('startSession', { userLocation: HOST_LOC, durationMinutes: 30, rangeMeters: 500 });
+        const sessionId = (await host.waitFor((e) => e.type === 'sessionUpdated' && e.payload?.id)).payload.id;
+        await delay(40);
+        const hostEventCountBefore = host.events.length;
+
+        remoteVisitor.send('updateLocation', { location: NEAR_LOC });
+        remoteVisitor.send('getSessionMessages', { sessionId });
+        const readErr = await remoteVisitor.waitFor((e) => e.type === 'sessionChatError');
+        assert.equal(readErr.payload.code, 'OUT_OF_RANGE');
+
+        await delay(60);
+        assert.equal(remoteVisitor.events.find((e) => e.type === 'sessionError'), undefined);
+        assert.equal(remoteVisitor.events.some((e) => e.type === 'eligibleSessionsUpdated' && e.payload.includes(sessionId)), false);
+        assert.equal(host.events.length, hostEventCountBefore);
+        assert.equal(logs.join('\n').includes('203.0.113.99'), false);
+    });
+
+    it('fails open when geoIpCityDbPath points to a missing file', async () => {
+        const { port, logs } = await setup({
+            geoIpCityDbPath: 'C:/nonexistent/path/GeoLite2-City.mmdb',
+        });
+        const host = await connect(port, { headers: { 'x-forwarded-for': '203.0.113.10' } });
+
+        host.send('startSession', { userLocation: HOST_LOC, durationMinutes: 30, rangeMeters: 500 });
+        const session = (await host.waitFor((e) => e.type === 'sessionUpdated' && e.payload?.id)).payload;
+        assert.ok(session.id);
+        assert.equal(logs.some((line) => line.includes('GeoIP city database unavailable')), true);
     });
 });

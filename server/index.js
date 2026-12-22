@@ -1,10 +1,25 @@
 const http = require('http');
 const WebSocket = require('ws');
 const crypto = require('crypto');
+const {
+    DEFAULT_MAX_DISTANCE_KM,
+    extractClientIp,
+    createGeoIpLookup,
+    evaluateLocationPlausibility,
+} = require('./geoIp');
 
 // Configuration
 const PORT = Number(process.env.PORT) || 8080;
 const ENABLE_MOCK_USERS = process.env.ENABLE_MOCK_USERS === 'true';
+const GEOIP_CITY_DB_PATH = process.env.GEOIP_CITY_DB_PATH || '';
+const GEOIP_ASN_DB_PATH = process.env.GEOIP_ASN_DB_PATH || '';
+const RAW_GEOIP_MAX_DISTANCE_KM = Number(process.env.GEOIP_MAX_DISTANCE_KM);
+const GEOIP_MAX_DISTANCE_KM = Number.isFinite(RAW_GEOIP_MAX_DISTANCE_KM) && RAW_GEOIP_MAX_DISTANCE_KM > 0
+    ? RAW_GEOIP_MAX_DISTANCE_KM
+    : DEFAULT_MAX_DISTANCE_KM;
+const GEOIP_TRUST_PROXY = process.env.GEOIP_TRUST_PROXY !== 'false';
+const GEOIP_ENFORCE_UPDATE_LOCATION = process.env.GEOIP_ENFORCE_UPDATE_LOCATION !== 'false';
+const GEOIP_BLOCK_HOSTING_ASN = process.env.GEOIP_BLOCK_HOSTING_ASN !== 'false';
 // Cloud reverse proxies (e.g., Render) drop idle WebSocket connections after ~60-100s.
 // A 30s ping/pong heartbeat keeps active connections open and cleans up dropped clients.
 const HEARTBEAT_INTERVAL_MS = 30000;
@@ -44,8 +59,18 @@ function createServer({
     port = PORT,
     enableMockUsers = ENABLE_MOCK_USERS,
     heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
+    geoIpCityDbPath = GEOIP_CITY_DB_PATH,
+    geoIpAsnDbPath = GEOIP_ASN_DB_PATH,
+    geoIpMaxDistanceKm = GEOIP_MAX_DISTANCE_KM,
+    geoIpTrustProxy = GEOIP_TRUST_PROXY,
+    geoIpEnforceUpdateLocation = GEOIP_ENFORCE_UPDATE_LOCATION,
+    geoIpBlockHostingAsn = GEOIP_BLOCK_HOSTING_ASN,
+    geoIpLookup = null,
     logger = console,
 } = {}) {
+const resolvedGeoIp = typeof geoIpLookup === 'function'
+    ? { enabled: true, lookup: geoIpLookup }
+    : createGeoIpLookup({ cityDbPath: geoIpCityDbPath, asnDbPath: geoIpAsnDbPath, logger });
 // Strictly isolated in-memory state:
 // 1. Public Host sessions ONLY (safe to broadcast via hostsUpdated)
 const hostSessions = new Map(); // sessionId -> { id, location: { lat, lng }, rangeMeters, startTime, endTime, isMock }
@@ -97,12 +122,16 @@ httpServer.listen(port, () => {
     logger.log(`WebSocket server started on port ${actualPort()} (mock hosts: ${enableMockUsers ? 'enabled' : 'disabled'})`);
 });
 
-wss.on('connection', (ws) => {
+wss.on('connection', (ws, req) => {
     // Track liveness for the ping/pong heartbeat so half-open/dropped connections are cleaned up.
     ws.isAlive = true;
     ws.on('pong', () => {
         ws.isAlive = true;
     });
+
+    // Resolve coarse IP geolocation transiently in memory; discard raw IP immediately.
+    const clientIp = extractClientIp(req, { trustProxy: geoIpTrustProxy });
+    const transientIpGeo = resolvedGeoIp.enabled ? resolvedGeoIp.lookup(clientIp) : null;
 
     const client = {
         id: crypto.randomUUID(),
@@ -110,6 +139,7 @@ wss.on('connection', (ws) => {
         role: 'visitor',
         hostSessionId: null,
         transientLocation: null,
+        transientIpGeo,
         eligibleSessionIds: new Set(),
         profile: { nickname: '', avatar: '' },
     };
@@ -138,6 +168,7 @@ wss.on('connection', (ws) => {
             stopHostSession(client, { notifyClient: false });
         }
         client.transientLocation = null;
+        client.transientIpGeo = null;
         client.eligibleSessionIds.clear();
         clientConnections.delete(client.id);
 
@@ -237,6 +268,19 @@ function handleStartSession(client, payload) {
         isApproximateLocation,
     } = payload;
     if (!isValidLocation(userLocation)) {
+        return;
+    }
+
+    const plausibility = evaluateLocationPlausibility(userLocation, client.transientIpGeo, {
+        maxDistanceKm: geoIpMaxDistanceKm,
+        blockHostingAsn: geoIpBlockHostingAsn,
+        getDistanceMeters: getDistance,
+    });
+    if (!plausibility.allowed) {
+        sendJson(client.ws, 'sessionError', {
+            code: plausibility.code,
+            message: plausibility.message,
+        });
         return;
     }
 
@@ -391,6 +435,23 @@ function handleUpdateLocation(client, payload) {
     const { location } = payload;
     if (!isValidLocation(location)) {
         return;
+    }
+
+    if (geoIpEnforceUpdateLocation) {
+        const plausibility = evaluateLocationPlausibility(location, client.transientIpGeo, {
+            maxDistanceKm: geoIpMaxDistanceKm,
+            blockHostingAsn: geoIpBlockHostingAsn,
+            getDistanceMeters: getDistance,
+        });
+        if (!plausibility.allowed) {
+            if (client.role === 'host') {
+                sendJson(client.ws, 'sessionError', {
+                    code: plausibility.code,
+                    message: plausibility.message,
+                });
+            }
+            return;
+        }
     }
 
     // Strictly transient in memory — never logged, persisted, or broadcast for Visitors

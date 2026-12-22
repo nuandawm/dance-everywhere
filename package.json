@@ -13,7 +13,8 @@
         "build": "npm --workspace=client run build",
         "test:server": "npm --workspace=server test",
         "test:client": "npm --workspace=client test",
-        "test": "npm run test:server && npm run test:client"
+        "test": "npm run test:server && npm run test:client",
+        "download:geoip": "npm --workspace=server run download:geoip"
     },
     "devDependencies": {
         "netlify-cli": "^27.33.0"

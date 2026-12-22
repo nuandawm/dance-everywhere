@@ -162,6 +162,13 @@ class SessionService extends EventEmitter {
       this.emit('sessionChatError', error);
     });
 
+    socketService.on('sessionError', (error) => {
+      if (!this.currentUser) {
+        this.activeHostRecovery = null;
+      }
+      this.emit('sessionError', error);
+    });
+
     socketService.on('hostEnteredProximity', (host) => {
       this.emit('hostEnteredProximity', parseSessionDates(host));
     });

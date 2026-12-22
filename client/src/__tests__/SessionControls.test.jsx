@@ -75,4 +75,23 @@ describe('SessionControls', () => {
     fireEvent.click(screen.getByRole('button', { name: /Stop Sharing/i }));
     expect(onStopSession).toHaveBeenCalledTimes(1);
   });
+
+  it('displays sessionError in an alert banner and calls onDismissSessionError when dismissed', () => {
+    const onDismissSessionError = vi.fn();
+    render(
+      <SessionControls
+        currentUser={null}
+        onStartSession={vi.fn()}
+        onStopSession={vi.fn()}
+        sessionError="Your GPS location appears too far from your network location. If you are using a VPN or proxy, please disable it to host a session."
+        onDismissSessionError={onDismissSessionError}
+      />
+    );
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent(/too far from your network location/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss session error' }));
+    expect(onDismissSessionError).toHaveBeenCalledTimes(1);
+  });
 });

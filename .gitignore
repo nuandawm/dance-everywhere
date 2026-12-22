@@ -4,3 +4,6 @@ dist
 
 # Local Netlify folder
 .netlify
+
+# GeoLite2 IP databases
+*.mmdb

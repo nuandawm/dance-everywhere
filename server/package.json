@@ -4,9 +4,11 @@
     "main": "index.js",
     "scripts": {
         "start": "node index.js",
-        "test": "node --test test/*.test.js"
+        "test": "node --test test/*.test.js",
+        "download:geoip": "node scripts/download-geoip.js"
     },
     "dependencies": {
+        "maxmind": "^5.1.1",
         "ws": "^8.18.3"
     }
 }

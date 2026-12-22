@@ -73,6 +73,7 @@ function App() {
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [messagesBySession, setMessagesBySession] = useState({});
   const [chatError, setChatError] = useState(null);
+  const [sessionError, setSessionError] = useState(null);
   const [notificationQueue, setNotificationQueue] = useState([]);
   const [soundEnabled, setSoundEnabled] = useState(loadSoundPreference);
   const [userLocation, setUserLocation] = useState(null);
@@ -114,6 +115,7 @@ function App() {
     const handleSessionUpdated = (session) => {
       currentUserIdRef.current = session?.id ?? null;
       setCurrentUser(session);
+      setSessionError(null);
       if (session?.id) {
         setSelectedSessionId(session.id);
       }
@@ -169,6 +171,10 @@ function App() {
       setChatError(error?.message || 'Unable to access this session chat.');
     };
 
+    const handleSessionError = (error) => {
+      setSessionError(error?.message || 'Unable to start session.');
+    };
+
     const handleHostEnteredProximity = (host) => {
       // Host-to-Host proximity alerts only
       if (currentUserIdRef.current && host?.id) {
@@ -201,6 +207,7 @@ function App() {
     sessionService.on('sessionMessages', handleSessionMessages);
     sessionService.on('newMessage', handleNewMessage);
     sessionService.on('sessionChatError', handleSessionChatError);
+    sessionService.on('sessionError', handleSessionError);
     sessionService.on('hostEnteredProximity', handleHostEnteredProximity);
     sessionService.on('connectionStatusChanged', handleConnectionStatusChanged);
     sessionService.on('guestProfileUpdated', handleGuestProfileUpdated);
@@ -213,6 +220,7 @@ function App() {
       sessionService.off('sessionMessages', handleSessionMessages);
       sessionService.off('newMessage', handleNewMessage);
       sessionService.off('sessionChatError', handleSessionChatError);
+      sessionService.off('sessionError', handleSessionError);
       sessionService.off('hostEnteredProximity', handleHostEnteredProximity);
       sessionService.off('connectionStatusChanged', handleConnectionStatusChanged);
       sessionService.off('guestProfileUpdated', handleGuestProfileUpdated);
@@ -275,6 +283,7 @@ function App() {
   }, []);
 
   const handleStartSession = (duration, rangeMeters, attributes) => {
+    setSessionError(null);
     if (userLocation) {
       sessionService.startSession(userLocation, duration, rangeMeters, attributes);
     } else {
@@ -680,6 +689,8 @@ function App() {
               onStartSession={handleStartSession}
               onExtendSession={(minutes) => sessionService.extendSession(minutes)}
               onStopSession={handleStopSession}
+              sessionError={sessionError}
+              onDismissSessionError={() => setSessionError(null)}
             />
           </div>
           <div className="flex-1 min-h-[280px] flex flex-col">

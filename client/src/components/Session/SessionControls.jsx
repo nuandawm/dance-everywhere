@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Clock, EyeOff, MapPin, Plus, Power, Radar, Shield } from 'lucide-react';
+import { AlertTriangle, Clock, EyeOff, MapPin, Plus, Power, Radar, Shield, X } from 'lucide-react';
 import { MAX_SPOT_NOTE_LENGTH } from '../../utils/danceOptions';
 
 const MAX_SESSION_MS = 240 * 60 * 1000;
@@ -25,7 +25,14 @@ function formatCountdown(ms) {
     return `${pad(minutes)}:${pad(seconds)}`;
 }
 
-const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopSession }) => {
+const SessionControls = ({
+    currentUser,
+    onStartSession,
+    onExtendSession,
+    onStopSession,
+    sessionError = null,
+    onDismissSessionError,
+}) => {
     const [duration, setDuration] = useState(30); // minutes
     const [rangeMeters, setRangeMeters] = useState(500); // meters
     const [spotNote, setSpotNote] = useState('');
@@ -33,6 +40,26 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
     const [now, setNow] = useState(() => Date.now());
 
     const endTimeMs = currentUser?.endTime ? new Date(currentUser.endTime).getTime() : null;
+
+    const sessionErrorBanner = sessionError ? (
+        <div
+            role="alert"
+            className="flex items-start gap-2.5 p-3 mb-4 rounded-xl bg-red-500/15 border border-red-400/40 text-red-100 text-xs leading-relaxed"
+        >
+            <AlertTriangle size={16} className="text-red-300 shrink-0 mt-0.5" />
+            <p className="flex-1">{sessionError}</p>
+            {onDismissSessionError && (
+                <button
+                    type="button"
+                    aria-label="Dismiss session error"
+                    onClick={onDismissSessionError}
+                    className="text-red-200/70 hover:text-red-100 transition-colors shrink-0"
+                >
+                    <X size={14} />
+                </button>
+            )}
+        </div>
+    ) : null;
 
     useEffect(() => {
         if (!endTimeMs) return;
@@ -127,6 +154,8 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                     </div>
                 )}
 
+                {sessionErrorBanner}
+
                 <div className="flex items-start gap-2.5 p-3 mb-4 rounded-xl bg-amber-500/10 border border-amber-400/30 text-amber-100 text-xs leading-relaxed">
                     <AlertTriangle size={16} className="text-amber-300 shrink-0 mt-0.5" />
                     <p>
@@ -162,6 +191,8 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                     Visitor · Hidden
                 </span>
             </div>
+
+            {sessionErrorBanner}
 
             <div className="space-y-4">
                 <div>

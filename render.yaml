@@ -4,10 +4,25 @@ services:
     runtime: node
     plan: free
     rootDir: server
-    buildCommand: npm install
+    buildCommand: npm install && npm run download:geoip
     startCommand: npm start
     healthCheckPath: /health
     envVars:
       # Set to "true" in the Render dashboard if you want simulated mock Host sessions
       - key: ENABLE_MOCK_USERS
         value: "false"
+      # Local MaxMind GeoLite2 databases (downloaded during build when MAXMIND_ACCOUNT_ID
+      # and MAXMIND_LICENSE_KEY are set as secret env vars in the Render Dashboard).
+      # Safe to leave enabled before adding credentials: the server fails open if files are absent.
+      - key: GEOIP_CITY_DB_PATH
+        value: ./data/GeoLite2-City.mmdb
+      - key: GEOIP_ASN_DB_PATH
+        value: ./data/GeoLite2-ASN.mmdb
+      # - key: GEOIP_MAX_DISTANCE_KM
+      #   value: "500"
+      # - key: GEOIP_ENFORCE_UPDATE_LOCATION
+      #   value: "true"
+      # - key: GEOIP_BLOCK_HOSTING_ASN
+      #   value: "true"
+      # - key: GEOIP_TRUST_PROXY
+      #   value: "true"
