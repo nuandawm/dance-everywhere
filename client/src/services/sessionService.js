@@ -46,7 +46,7 @@ function parseMessageDates(msg) {
   };
 }
 
-class MockBackend extends EventEmitter {
+class SessionService extends EventEmitter {
   constructor() {
     super();
     this.currentUser = null;
@@ -145,4 +145,4 @@ class MockBackend extends EventEmitter {
   }
 }
 
-export const mockBackend = new MockBackend();
+export const sessionService = new SessionService();

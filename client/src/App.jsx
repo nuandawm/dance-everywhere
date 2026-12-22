@@ -3,7 +3,7 @@ import MapView from './components/Map/MapView';
 import SessionControls from './components/Session/SessionControls';
 import AreaChat from './components/Chat/AreaChat';
 import NotificationToast from './components/Notifications/NotificationToast';
-import { mockBackend } from './services/mockBackend';
+import { sessionService } from './services/sessionService';
 import { Radar, MessageSquare, Map, EyeOff, Radio } from 'lucide-react';
 
 function App() {
@@ -86,22 +86,22 @@ function App() {
       }
     };
 
-    mockBackend.on('sessionUpdated', handleSessionUpdated);
-    mockBackend.on('hostsUpdated', handleHostsUpdated);
-    mockBackend.on('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
-    mockBackend.on('sessionMessages', handleSessionMessages);
-    mockBackend.on('newMessage', handleNewMessage);
-    mockBackend.on('sessionChatError', handleSessionChatError);
-    mockBackend.on('hostEnteredProximity', handleHostEnteredProximity);
+    sessionService.on('sessionUpdated', handleSessionUpdated);
+    sessionService.on('hostsUpdated', handleHostsUpdated);
+    sessionService.on('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
+    sessionService.on('sessionMessages', handleSessionMessages);
+    sessionService.on('newMessage', handleNewMessage);
+    sessionService.on('sessionChatError', handleSessionChatError);
+    sessionService.on('hostEnteredProximity', handleHostEnteredProximity);
 
     return () => {
-      mockBackend.off('sessionUpdated', handleSessionUpdated);
-      mockBackend.off('hostsUpdated', handleHostsUpdated);
-      mockBackend.off('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
-      mockBackend.off('sessionMessages', handleSessionMessages);
-      mockBackend.off('newMessage', handleNewMessage);
-      mockBackend.off('sessionChatError', handleSessionChatError);
-      mockBackend.off('hostEnteredProximity', handleHostEnteredProximity);
+      sessionService.off('sessionUpdated', handleSessionUpdated);
+      sessionService.off('hostsUpdated', handleHostsUpdated);
+      sessionService.off('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
+      sessionService.off('sessionMessages', handleSessionMessages);
+      sessionService.off('newMessage', handleNewMessage);
+      sessionService.off('sessionChatError', handleSessionChatError);
+      sessionService.off('hostEnteredProximity', handleHostEnteredProximity);
     };
   }, []);
 
@@ -119,7 +119,7 @@ function App() {
 
   useEffect(() => {
     if (!effectiveSelectedSessionId) return;
-    mockBackend.requestSessionMessages(effectiveSelectedSessionId);
+    sessionService.requestSessionMessages(effectiveSelectedSessionId);
   }, [effectiveSelectedSessionId]);
 
   const activeMessages = useMemo(() => {
@@ -129,12 +129,12 @@ function App() {
 
   const handleLocationSelect = useCallback((loc) => {
     setUserLocation(loc);
-    mockBackend.updateLocation(loc);
+    sessionService.updateLocation(loc);
   }, []);
 
   const handleStartSession = (duration, rangeMeters) => {
     if (userLocation) {
-      mockBackend.startSession(userLocation, duration, rangeMeters);
+      sessionService.startSession(userLocation, duration, rangeMeters);
     } else {
       alert(locationError || 'Waiting for location detection. Open the Map tab to check status or retry.');
     }
@@ -142,7 +142,7 @@ function App() {
 
   const handleStopSession = () => {
     // Keep hostSessions synced so the user continues viewing active Hosts as a Visitor
-    mockBackend.stopSession();
+    sessionService.stopSession();
   };
 
   const handleSelectSession = (sessionId) => {
@@ -159,7 +159,7 @@ function App() {
   const handleSendMessage = (text) => {
     if (!effectiveSelectedSessionId) return;
     setChatError(null);
-    mockBackend.sendMessage(effectiveSelectedSessionId, text);
+    sessionService.sendMessage(effectiveSelectedSessionId, text);
   };
 
   return (

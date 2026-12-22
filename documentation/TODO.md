@@ -55,7 +55,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - Configurable Host session range and strict Visitor non-discoverability are implemented; remaining items are optional Host location fuzzing (approximate area vs. exact pin) and basic block/report controls.
 
 ### Codebase Hygiene & Developer Experience
-- [ ] **Refactor/rename `mockBackend.js`** (`client/src/services/mockBackend.js`)
+- [x] **Refactor/rename `mockBackend.js`** (`client/src/services/sessionService.js`)
   - Rename to a clearer name like `sessionService.js` now that it communicates with the real WebSocket server.
 - [ ] **Clean up unused dependencies & leftover template files**
   - Remove unused `date-fns` from `client/package.json` (or use it for formatting countdowns/timestamps).
