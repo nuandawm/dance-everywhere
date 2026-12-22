@@ -1,9 +1,13 @@
+const http = require('http');
 const WebSocket = require('ws');
 const crypto = require('crypto');
 
 // Configuration
 const PORT = Number(process.env.PORT) || 8080;
 const ENABLE_MOCK_USERS = process.env.ENABLE_MOCK_USERS !== 'false';
+// Cloud reverse proxies (e.g., Render) drop idle WebSocket connections after ~60-100s.
+// A 30s ping/pong heartbeat keeps active connections open and cleans up dropped clients.
+const HEARTBEAT_INTERVAL_MS = 30000;
 const SIMULATION_INTERVAL = 2000; // ms
 const MOCK_HOSTS_COUNT = 5;
 
@@ -36,7 +40,12 @@ const MOCK_DANCE_PRESETS = [
     { danceStyles: ['House', 'Contemporary'], skillLevel: 'all', spotNote: 'Sunset flow session by the park lawn.' },
 ];
 
-function createServer({ port = PORT, enableMockUsers = ENABLE_MOCK_USERS, logger = console } = {}) {
+function createServer({
+    port = PORT,
+    enableMockUsers = ENABLE_MOCK_USERS,
+    heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS,
+    logger = console,
+} = {}) {
 // Strictly isolated in-memory state:
 // 1. Public Host sessions ONLY (safe to broadcast via hostsUpdated)
 const hostSessions = new Map(); // sessionId -> { id, location: { lat, lng }, rangeMeters, startTime, endTime, isMock }
@@ -58,14 +67,43 @@ const moderationReports = [];
 let simulationInterval = null;
 const mockReplyTimers = new Set();
 
-const wss = new WebSocket.Server({ port });
+// Standalone WebSocket.Server({ port }) replies with 426 Upgrade Required to plain HTTP
+// requests, which causes Render (and other PaaS) HTTP health checks to fail. Wrapping an
+// explicit http.Server lets us answer GET/HEAD / and /health with 200 OK while upgrading
+// WebSocket connections on the same port.
+const httpServer = http.createServer((req, res) => {
+    const pathname = (req.url || '/').split('?')[0];
+    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/' || pathname === '/health')) {
+        // Intentionally return no user/session counts or location data to preserve
+        // DanceEverywhere's privacy invariants, and skip logging to keep logs clean.
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ status: 'ok' }));
+        return;
+    }
+
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Not found' }));
+});
+
+// Attach WebSocket.Server BEFORE calling httpServer.listen() so wss forwards the
+// 'listening' event (used by tests waiting on server.wss.once('listening', ...)).
+const wss = new WebSocket.Server({ server: httpServer });
 const actualPort = () => {
-    const addr = wss.address();
+    const addr = httpServer.address();
     return addr && typeof addr === 'object' ? addr.port : port;
 };
-logger.log(`WebSocket server started on port ${port} (mock hosts: ${enableMockUsers ? 'enabled' : 'disabled'})`);
+
+httpServer.listen(port, () => {
+    logger.log(`WebSocket server started on port ${actualPort()} (mock hosts: ${enableMockUsers ? 'enabled' : 'disabled'})`);
+});
 
 wss.on('connection', (ws) => {
+    // Track liveness for the ping/pong heartbeat so half-open/dropped connections are cleaned up.
+    ws.isAlive = true;
+    ws.on('pong', () => {
+        ws.isAlive = true;
+    });
+
     const client = {
         id: crypto.randomUUID(),
         ws,
@@ -108,6 +146,30 @@ wss.on('connection', (ws) => {
         }
     });
 });
+
+// Cloud proxies (e.g., Render) terminate idle WebSocket connections after ~60-100s.
+// Periodic ping/pong frames keep active sessions alive and terminate unresponsive sockets
+// so abandoned Host sessions don't linger on the map.
+let heartbeatInterval = null;
+if (heartbeatIntervalMs > 0) {
+    heartbeatInterval = setInterval(() => {
+        for (const ws of wss.clients) {
+            if (ws.isAlive === false) {
+                ws.terminate();
+                continue;
+            }
+            ws.isAlive = false;
+            try {
+                ws.ping();
+            } catch {
+                // Ignore ping errors on closing sockets
+            }
+        }
+    }, heartbeatIntervalMs);
+    if (heartbeatInterval.unref) {
+        heartbeatInterval.unref();
+    }
+}
 
 function handleMessage(client, data) {
     const payload = data.payload || {};
@@ -697,6 +759,7 @@ function scheduleMockHostReply(sessionId) {
 
     return {
         wss,
+        httpServer,
         get port() {
             return actualPort();
         },
@@ -710,6 +773,13 @@ function scheduleMockHostReply(sessionId) {
             };
         },
         close() {
+            // Stop the heartbeat timer and explicitly close httpServer because wss.close()
+            // does not close an externally passed http.Server. Calling closeAllConnections()
+            // prevents idle HTTP keep-alive sockets from stalling graceful shutdown.
+            if (heartbeatInterval) {
+                clearInterval(heartbeatInterval);
+                heartbeatInterval = null;
+            }
             stopSimulation();
             for (const timer of hostExpirationTimers.values()) {
                 clearTimeout(timer);
@@ -726,7 +796,14 @@ function scheduleMockHostReply(sessionId) {
             hostSessions.clear();
             sessionMessages.clear();
             hostProximityByHost.clear();
-            return new Promise((resolve) => wss.close(() => resolve()));
+            return new Promise((resolve) => {
+                wss.close(() => {
+                    if (typeof httpServer.closeAllConnections === 'function') {
+                        httpServer.closeAllConnections();
+                    }
+                    httpServer.close(() => resolve());
+                });
+            });
         },
     };
 }

@@ -1,5 +1,6 @@
 const { describe, it, afterEach } = require('node:test');
 const assert = require('node:assert/strict');
+const http = require('node:http');
 const WebSocket = require('ws');
 const { createServer, getDistance } = require('../index');
 
@@ -84,6 +85,23 @@ function createTestClient(port) {
 
 function delay(ms) {
     return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function httpRequest(port, path, method = 'GET') {
+    return new Promise((resolve, reject) => {
+        const req = http.request({ hostname: '127.0.0.1', port, path, method }, (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => {
+                body += chunk;
+            });
+            res.on('end', () => {
+                resolve({ statusCode: res.statusCode, headers: res.headers, body });
+            });
+        });
+        req.on('error', reject);
+        req.end();
+    });
 }
 
 describe('DanceEverywhere Server Privacy & Session Tests', () => {
@@ -409,5 +427,45 @@ describe('DanceEverywhere Server Privacy & Session Tests', () => {
         for (const fragment of ['48.8566', '2.3522', '40.7131999', '-74.0062888']) {
             assert.equal(combinedLogs.includes(fragment), false, `Server log leaked Visitor coordinate: ${fragment}`);
         }
+    });
+
+    it('responds 200 OK to HTTP health checks without exposing user or location data', async () => {
+        const { port } = await setup();
+
+        const health = await httpRequest(port, '/health', 'GET');
+        assert.equal(health.statusCode, 200);
+        assert.match(health.headers['content-type'], /application\/json/);
+        assert.deepEqual(JSON.parse(health.body), { status: 'ok' });
+
+        const root = await httpRequest(port, '/', 'GET');
+        assert.equal(root.statusCode, 200);
+        assert.match(root.headers['content-type'], /application\/json/);
+        assert.deepEqual(JSON.parse(root.body), { status: 'ok' });
+
+        const headHealth = await httpRequest(port, '/health', 'HEAD');
+        assert.equal(headHealth.statusCode, 200);
+        assert.equal(headHealth.body, '');
+
+        const notFound = await httpRequest(port, '/does-not-exist', 'GET');
+        assert.equal(notFound.statusCode, 404);
+    });
+
+    it('sends WebSocket ping heartbeats and keeps responsive clients connected', async () => {
+        const logger = { log: () => {}, error: () => {} };
+        server = createServer({ port: 0, enableMockUsers: false, heartbeatIntervalMs: 40, logger });
+        await new Promise((resolve) => server.wss.once('listening', resolve));
+
+        const client = await connect(server.port);
+        await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('Timed out waiting for ping heartbeat')), 250);
+            client.ws.once('ping', () => {
+                clearTimeout(timer);
+                resolve();
+            });
+        });
+
+        // Allow several heartbeat intervals; ws auto-replies with pong so the socket stays open
+        await delay(120);
+        assert.equal(client.ws.readyState, WebSocket.OPEN);
     });
 });

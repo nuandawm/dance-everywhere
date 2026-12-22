@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: dance-everywhere-server
+    runtime: node
+    plan: free
+    rootDir: server
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # Set to "false" in the Render dashboard if you want only real Host sessions
+      - key: ENABLE_MOCK_USERS
+        value: "true"
