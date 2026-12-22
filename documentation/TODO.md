@@ -53,7 +53,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - Allow Hosts to tag sessions with dance styles/genres (e.g., salsa, hip-hop, breaking, swing), skill level, or a short status/spot note, and filter nearby Host sessions on the map.
 - [x] **Privacy & safety controls**
   - Configurable Host session range and strict Visitor non-discoverability are implemented; remaining items are optional Host location fuzzing (approximate area vs. exact pin) and basic block/report controls.
-- [ ] **Make Map the default primary tab and Session the secondary tab** (`client/src/App.jsx`, `client/src/__tests__/AppLayout.test.jsx`)
+- [x] **Make Map the default primary tab and Session the secondary tab** (`client/src/App.jsx`, `client/src/__tests__/AppLayout.test.jsx`)
   - Change the initial `activeTab` state from `'session'` to `'map'` so users land on the Map immediately when opening the app (letting them see nearby sessions first before creating one).
   - Swap the bottom navigation order so **Map** is the first (primary) tab and **Session** (create session & chat) is the secondary tab where Map currently sits, and update any layout tests or copy referencing the old tab order.
 

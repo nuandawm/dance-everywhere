@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import App from '../App';
 
 vi.mock('../components/Map/MapView', () => ({
@@ -55,5 +55,40 @@ describe('App responsive layout', () => {
 
     const controlsGroup = profileButton.parentElement;
     expect(controlsGroup).toHaveClass('flex-wrap');
+  });
+
+  it('defaults to the Map tab first and switches cleanly to Session and back', () => {
+    render(<App />);
+
+    const nav = screen.getByRole('navigation');
+    const navButtons = within(nav).getAllByRole('button');
+    expect(navButtons.map((btn) => btn.textContent?.trim())).toEqual(['Map', 'Session']);
+
+    const [mapButton, sessionButton] = navButtons;
+    const mapPanel = screen.getByTestId('map-tab-panel');
+    const sessionPanel = screen.getByTestId('session-tab-panel');
+
+    // Map is active by default
+    expect(mapButton).toHaveAttribute('aria-current', 'page');
+    expect(sessionButton).not.toHaveAttribute('aria-current');
+    expect(mapPanel).toHaveClass('opacity-100', 'z-10');
+    expect(mapPanel).not.toHaveClass('pointer-events-none');
+    expect(sessionPanel).toHaveClass('opacity-0', 'z-0', 'pointer-events-none');
+
+    // Switch to Session tab
+    fireEvent.click(sessionButton);
+    expect(sessionButton).toHaveAttribute('aria-current', 'page');
+    expect(mapButton).not.toHaveAttribute('aria-current');
+    expect(sessionPanel).toHaveClass('opacity-100', 'z-10');
+    expect(sessionPanel).not.toHaveClass('pointer-events-none');
+    expect(mapPanel).toHaveClass('opacity-0', 'z-0', 'pointer-events-none');
+
+    // Switch back to Map tab
+    fireEvent.click(mapButton);
+    expect(mapButton).toHaveAttribute('aria-current', 'page');
+    expect(sessionButton).not.toHaveAttribute('aria-current');
+    expect(mapPanel).toHaveClass('opacity-100', 'z-10');
+    expect(mapPanel).not.toHaveClass('pointer-events-none');
+    expect(sessionPanel).toHaveClass('opacity-0', 'z-0', 'pointer-events-none');
   });
 });

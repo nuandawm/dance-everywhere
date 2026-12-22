@@ -77,7 +77,7 @@ function App() {
   const [soundEnabled, setSoundEnabled] = useState(loadSoundPreference);
   const [userLocation, setUserLocation] = useState(null);
   const [locationError, setLocationError] = useState(null);
-  const [activeTab, setActiveTab] = useState('session');
+  const [activeTab, setActiveTab] = useState('map');
   const [connectionStatus, setConnectionStatus] = useState(() => sessionService.getConnectionStatus());
   const [guestProfile, setGuestProfile] = useState(() => sessionService.getGuestProfile());
   const [isProfileOpen, setIsProfileOpen] = useState(false);
@@ -651,6 +651,24 @@ function App() {
       </header>
 
       <main className="flex-1 min-h-0 relative overflow-hidden">
+        {/* Map Tab */}
+        <div
+          data-testid="map-tab-panel"
+          className={`absolute inset-0 transition-opacity duration-300 ${activeTab === 'map' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}
+        >
+          <MapView
+            currentUser={currentUser}
+            hostSessions={visibleHostSessions}
+            eligibleSessionIds={eligibleSessionIds}
+            onLocationSelect={handleLocationSelect}
+            onLocationError={setLocationError}
+            onSelectSession={handleSelectSessionFromMap}
+            onBlockSession={handleBlockSession}
+            onReport={handleOpenReport}
+            isActive={activeTab === 'map'}
+          />
+        </div>
+
         {/* Session & Chat Tab */}
         <div
           data-testid="session-tab-panel"
@@ -680,39 +698,28 @@ function App() {
             />
           </div>
         </div>
-
-        {/* Map Tab */}
-        <div className={`absolute inset-0 transition-opacity duration-300 ${activeTab === 'map' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
-          <MapView
-            currentUser={currentUser}
-            hostSessions={visibleHostSessions}
-            eligibleSessionIds={eligibleSessionIds}
-            onLocationSelect={handleLocationSelect}
-            onLocationError={setLocationError}
-            onSelectSession={handleSelectSessionFromMap}
-            onBlockSession={handleBlockSession}
-            onReport={handleOpenReport}
-            isActive={activeTab === 'map'}
-          />
-        </div>
       </main>
 
       {/* Bottom Navigation */}
       <nav className="w-full shrink-0 relative z-20 bg-gray-900 border-t border-white/10 p-2 pb-safe">
         <div className="flex justify-around items-center">
           <button
-            onClick={() => setActiveTab('session')}
-            className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${activeTab === 'session' ? 'text-violet-400' : 'text-gray-400 hover:text-gray-200'}`}
-          >
-            <MessageSquare size={24} />
-            <span className="text-xs font-medium">Session</span>
-          </button>
-          <button
+            type="button"
+            aria-current={activeTab === 'map' ? 'page' : undefined}
             onClick={() => setActiveTab('map')}
             className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${activeTab === 'map' ? 'text-violet-400' : 'text-gray-400 hover:text-gray-200'}`}
           >
             <Map size={24} />
             <span className="text-xs font-medium">Map</span>
+          </button>
+          <button
+            type="button"
+            aria-current={activeTab === 'session' ? 'page' : undefined}
+            onClick={() => setActiveTab('session')}
+            className={`flex flex-col items-center gap-1 p-2 rounded-lg transition-colors ${activeTab === 'session' ? 'text-violet-400' : 'text-gray-400 hover:text-gray-200'}`}
+          >
+            <MessageSquare size={24} />
+            <span className="text-xs font-medium">Session</span>
           </button>
         </div>
       </nav>
