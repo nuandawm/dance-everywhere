@@ -14,5 +14,8 @@
         "test:server": "npm --workspace=server test",
         "test:client": "npm --workspace=client test",
         "test": "npm run test:server && npm run test:client"
+    },
+    "devDependencies": {
+        "netlify-cli": "^27.33.0"
     }
 }
