@@ -4,7 +4,7 @@ const zlib = require('zlib');
 
 const DEFAULT_EDITIONS = ['GeoLite2-City', 'GeoLite2-ASN'];
 const DEFAULT_DATA_DIR = path.join(__dirname, '..', 'data');
-const MAXMIND_DOWNLOAD_BASE = 'https://download.maxmind.com/app/geoip_download';
+const MAXMIND_DOWNLOAD_BASE = 'https://download.maxmind.com/geoip/databases';
 const REDIRECT_STATUS_CODES = new Set([301, 302, 303, 307, 308]);
 const USER_AGENT = 'DanceEverywhere-GeoIP-Updater/1.0';
 
@@ -140,7 +140,7 @@ async function downloadEdition({
     baseUrl = MAXMIND_DOWNLOAD_BASE,
     logger = console,
 }) {
-    const url = `${baseUrl}?edition_id=${encodeURIComponent(editionId)}&suffix=tar.gz`;
+    const url = `${baseUrl.replace(/\/+$/, '')}/${encodeURIComponent(editionId)}/download?suffix=tar.gz`;
     const archiveBuffer = await fetchWithBasicAuthRedirect(url, { accountId, licenseKey });
     const extracted = extractMmdbFromTarGz(archiveBuffer);
 

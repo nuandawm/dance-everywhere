@@ -126,8 +126,9 @@ function createGeoIpLookup({ cityDbPath, asnDbPath, logger = console } = {}) {
             const buffer = fs.readFileSync(cityDbPath.trim());
             cityReader = new Reader(buffer);
             logger.log?.('GeoIP city database loaded');
-        } catch {
-            logger.warn?.('GeoIP city database unavailable; IP plausibility check disabled');
+        } catch (err) {
+            const reason = err?.code || err?.name || 'error';
+            logger.warn?.(`GeoIP city database unavailable (${reason}); IP plausibility check disabled`);
             cityReader = null;
         }
     }
@@ -137,8 +138,9 @@ function createGeoIpLookup({ cityDbPath, asnDbPath, logger = console } = {}) {
             const buffer = fs.readFileSync(asnDbPath.trim());
             asnReader = new Reader(buffer);
             logger.log?.('GeoIP ASN database loaded');
-        } catch {
-            logger.warn?.('GeoIP ASN database unavailable; hosting network check disabled');
+        } catch (err) {
+            const reason = err?.code || err?.name || 'error';
+            logger.warn?.(`GeoIP ASN database unavailable (${reason}); hosting network check disabled`);
             asnReader = null;
         }
     }

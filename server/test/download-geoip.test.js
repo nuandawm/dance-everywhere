@@ -150,10 +150,13 @@ describe('download-geoip script', () => {
         servers.push(storageServer);
         const storagePort = await listen(storageServer);
 
+        const originUrls = [];
         const originServer = http.createServer((req, res) => {
             originAuthHeaders.push(req.headers.authorization || null);
+            originUrls.push(req.url);
             const parsed = new URL(req.url, 'http://127.0.0.1');
-            const edition = parsed.searchParams.get('edition_id');
+            const match = parsed.pathname.match(/^\/geoip\/databases\/([^/]+)\/download$/);
+            const edition = match ? decodeURIComponent(match[1]) : '';
             res.writeHead(302, { Location: `http://127.0.0.1:${storagePort}/${edition}` });
             res.end();
         });
@@ -170,7 +173,7 @@ describe('download-geoip script', () => {
             accountId,
             licenseKey,
             dataDir,
-            baseUrl: `http://127.0.0.1:${originPort}/app/geoip_download`,
+            baseUrl: `http://127.0.0.1:${originPort}/geoip/databases`,
             logger,
         });
 
@@ -178,6 +181,10 @@ describe('download-geoip script', () => {
         assert.equal(result.downloaded.length, 2);
         assert.equal(result.failed.length, 0);
 
+        assert.deepEqual(originUrls, [
+            '/geoip/databases/GeoLite2-City/download?suffix=tar.gz',
+            '/geoip/databases/GeoLite2-ASN/download?suffix=tar.gz',
+        ]);
         assert.deepEqual(originAuthHeaders, [expectedAuth, expectedAuth]);
         assert.deepEqual(storageAuthHeaders, [null, null]);
 
@@ -212,7 +219,7 @@ describe('download-geoip script', () => {
             licenseKey,
             editions: ['GeoLite2-City'],
             dataDir,
-            baseUrl: `http://127.0.0.1:${port}/app/geoip_download`,
+            baseUrl: `http://127.0.0.1:${port}/geoip/databases`,
             failOnError: false,
             logger,
         });
@@ -230,7 +237,7 @@ describe('download-geoip script', () => {
                     licenseKey,
                     editions: ['GeoLite2-City'],
                     dataDir,
-                    baseUrl: `http://127.0.0.1:${port}/app/geoip_download`,
+                    baseUrl: `http://127.0.0.1:${port}/geoip/databases`,
                     failOnError: true,
                     logger,
                 }),
