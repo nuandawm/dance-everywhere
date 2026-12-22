@@ -15,21 +15,19 @@ describe('SessionControls', () => {
     expect(screen.getByRole('button', { name: /Start Hosting/i })).toBeInTheDocument();
   });
 
-  it('passes duration, range, dance attributes, and approximate location toggle on start', () => {
+  it('passes duration, range, spot note, and approximate location toggle on start without dance style or skill fields', () => {
     const onStartSession = vi.fn();
     render(<SessionControls currentUser={null} onStartSession={onStartSession} onStopSession={vi.fn()} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Salsa' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Hip-Hop' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Intermediate' }));
+    expect(screen.queryByText(/Dance styles/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Skill level/i)).not.toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText(/Spot note/i), { target: { value: 'By the fountain' } });
     fireEvent.click(screen.getByRole('checkbox', { name: /Approximate area/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /Start Hosting/i }));
 
     expect(onStartSession).toHaveBeenCalledWith(30, 500, {
-      danceStyles: ['Salsa', 'Hip-Hop'],
-      skillLevel: 'intermediate',
       spotNote: 'By the fountain',
       isApproximateLocation: true,
     });

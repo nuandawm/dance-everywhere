@@ -4,7 +4,7 @@ const crypto = require('crypto');
 
 // Configuration
 const PORT = Number(process.env.PORT) || 8080;
-const ENABLE_MOCK_USERS = process.env.ENABLE_MOCK_USERS !== 'false';
+const ENABLE_MOCK_USERS = process.env.ENABLE_MOCK_USERS === 'true';
 // Cloud reverse proxies (e.g., Render) drop idle WebSocket connections after ~60-100s.
 // A 30s ping/pong heartbeat keeps active connections open and cleans up dropped clients.
 const HEARTBEAT_INTERVAL_MS = 30000;

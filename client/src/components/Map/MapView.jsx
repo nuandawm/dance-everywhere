@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, CircleMarker, useMap } from 'react-leaflet';
 import { Crosshair, AlertTriangle, SlidersHorizontal, X } from 'lucide-react';
-import { DANCE_STYLES, SKILL_LEVELS, getSkillLevelLabel } from '../../utils/danceOptions';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
@@ -104,8 +103,6 @@ const MapView = ({
     const [watchAttempt, setWatchAttempt] = useState(0);
     const [recenterCount, setRecenterCount] = useState(0);
     const [isFilterOpen, setIsFilterOpen] = useState(false);
-    const [styleFilter, setStyleFilter] = useState('');
-    const [skillFilter, setSkillFilter] = useState('all');
     const [inRangeOnly, setInRangeOnly] = useState(false);
     const isMountedRef = useRef(true);
 
@@ -188,24 +185,16 @@ const MapView = ({
 
     const filteredOtherHosts = useMemo(() => {
         return otherHosts.filter((host) => {
-            if (styleFilter && !(host.danceStyles || []).some((s) => s.toLowerCase() === styleFilter.toLowerCase())) {
-                return false;
-            }
-            if (skillFilter !== 'all' && host.skillLevel !== skillFilter) {
-                return false;
-            }
             if (inRangeOnly && !eligibleSet.has(host.id)) {
                 return false;
             }
             return true;
         });
-    }, [otherHosts, styleFilter, skillFilter, inRangeOnly, eligibleSet]);
+    }, [otherHosts, inRangeOnly, eligibleSet]);
 
-    const activeFilterCount = (styleFilter ? 1 : 0) + (skillFilter !== 'all' ? 1 : 0) + (inRangeOnly ? 1 : 0);
+    const activeFilterCount = inRangeOnly ? 1 : 0;
 
     const clearFilters = () => {
-        setStyleFilter('');
-        setSkillFilter('all');
         setInRangeOnly(false);
     };
 
@@ -275,43 +264,6 @@ const MapView = ({
                             >
                                 <X size={14} />
                             </button>
-                        </div>
-
-                        <div>
-                            <label htmlFor="map-style-filter" className="block text-[11px] text-white/60 mb-1">
-                                Dance style
-                            </label>
-                            <select
-                                id="map-style-filter"
-                                value={styleFilter}
-                                onChange={(e) => setStyleFilter(e.target.value)}
-                                className="w-full bg-black/40 text-white text-xs rounded-lg px-2.5 py-1.5 border border-white/15 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
-                            >
-                                <option value="">All styles</option>
-                                {DANCE_STYLES.map((style) => (
-                                    <option key={style} value={style}>
-                                        {style}
-                                    </option>
-                                ))}
-                            </select>
-                        </div>
-
-                        <div>
-                            <label htmlFor="map-skill-filter" className="block text-[11px] text-white/60 mb-1">
-                                Skill level
-                            </label>
-                            <select
-                                id="map-skill-filter"
-                                value={skillFilter}
-                                onChange={(e) => setSkillFilter(e.target.value)}
-                                className="w-full bg-black/40 text-white text-xs rounded-lg px-2.5 py-1.5 border border-white/15 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
-                            >
-                                {SKILL_LEVELS.map((level) => (
-                                    <option key={level.value} value={level.value}>
-                                        {level.label}
-                                    </option>
-                                ))}
-                            </select>
                         </div>
 
                         <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer">
@@ -391,20 +343,6 @@ const MapView = ({
                                     Approximate area — exact pin hidden
                                 </div>
                             )}
-                            {currentUser.skillLevel && (
-                                <div className="text-xs text-gray-600">
-                                    Level: {getSkillLevelLabel(currentUser.skillLevel)}
-                                </div>
-                            )}
-                            {currentUser.danceStyles?.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                    {currentUser.danceStyles.map((style) => (
-                                        <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
-                                            {style}
-                                        </span>
-                                    ))}
-                                </div>
-                            )}
                             {currentUser.spotNote && (
                                 <div className="text-xs text-gray-700 italic mt-1">{currentUser.spotNote}</div>
                             )}
@@ -472,20 +410,6 @@ const MapView = ({
                             {host.isApproximateLocation && (
                                 <div className="text-xs font-medium text-cyan-700">
                                     Approximate area — exact pin hidden
-                                </div>
-                            )}
-                            {host.skillLevel && (
-                                <div className="text-xs text-gray-600">
-                                    Level: {getSkillLevelLabel(host.skillLevel)}
-                                </div>
-                            )}
-                            {host.danceStyles?.length > 0 && (
-                                <div className="flex flex-wrap gap-1 mt-1">
-                                    {host.danceStyles.map((style) => (
-                                        <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
-                                            {style}
-                                        </span>
-                                    ))}
                                 </div>
                             )}
                             {host.spotNote && (

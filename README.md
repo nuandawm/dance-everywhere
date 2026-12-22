@@ -48,17 +48,17 @@ npm run dev:server   # WebSocket server on port 8080
 npm run dev:client   # Vite dev server
 ```
 
-To run without mock Hosts:
+To run with simulated mock Hosts enabled:
 
 ```bash
-ENABLE_MOCK_USERS=false npm run dev:server
+ENABLE_MOCK_USERS=true npm run dev:server
 ```
 
 ## Environment Variables
 
 ### Server (`server/`)
 - `PORT` — WebSocket server port (default: `8080`)
-- `ENABLE_MOCK_USERS` — Set to `false` to disable simulated mock Hosts and auto-replies (default: enabled)
+- `ENABLE_MOCK_USERS` — Set to `true` to enable simulated mock Hosts and auto-replies (default: disabled)
 
 ### Client (`client/`)
 - `VITE_WS_URL` — Full WebSocket URL override (e.g., `wss://example.com`)

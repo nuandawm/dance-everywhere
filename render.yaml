@@ -8,6 +8,6 @@ services:
     startCommand: npm start
     healthCheckPath: /health
     envVars:
-      # Set to "false" in the Render dashboard if you want only real Host sessions
+      # Set to "true" in the Render dashboard if you want simulated mock Host sessions
       - key: ENABLE_MOCK_USERS
-        value: "true"
+        value: "false"

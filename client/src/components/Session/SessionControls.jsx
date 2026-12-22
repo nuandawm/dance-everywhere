@@ -1,12 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Clock, EyeOff, MapPin, Plus, Power, Radar, Shield } from 'lucide-react';
-import {
-    DANCE_STYLES,
-    MAX_DANCE_STYLES,
-    MAX_SPOT_NOTE_LENGTH,
-    SKILL_LEVELS,
-    getSkillLevelLabel,
-} from '../../utils/danceOptions';
+import { MAX_SPOT_NOTE_LENGTH } from '../../utils/danceOptions';
 
 const MAX_SESSION_MS = 240 * 60 * 1000;
 const LOW_TIME_THRESHOLD_MS = 5 * 60 * 1000;
@@ -34,23 +28,9 @@ function formatCountdown(ms) {
 const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopSession }) => {
     const [duration, setDuration] = useState(30); // minutes
     const [rangeMeters, setRangeMeters] = useState(500); // meters
-    const [selectedStyles, setSelectedStyles] = useState([]);
-    const [skillLevel, setSkillLevel] = useState('all');
     const [spotNote, setSpotNote] = useState('');
     const [isApproximateLocation, setIsApproximateLocation] = useState(false);
     const [now, setNow] = useState(() => Date.now());
-
-    const toggleStyle = (style) => {
-        setSelectedStyles((prev) => {
-            if (prev.includes(style)) {
-                return prev.filter((item) => item !== style);
-            }
-            if (prev.length >= MAX_DANCE_STYLES) {
-                return prev;
-            }
-            return [...prev, style];
-        });
-    };
 
     const endTimeMs = currentUser?.endTime ? new Date(currentUser.endTime).getTime() : null;
 
@@ -111,11 +91,6 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                             Active until {endTimeLabel}
                         </span>
                     )}
-                    {currentUser.skillLevel && (
-                        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 font-medium">
-                            {getSkillLevelLabel(currentUser.skillLevel)}
-                        </span>
-                    )}
                     {currentUser.isApproximateLocation && (
                         <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/30 font-medium flex items-center gap-1">
                             <Shield size={11} />
@@ -146,23 +121,9 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                     )}
                 </div>
 
-                {(currentUser.danceStyles?.length > 0 || currentUser.spotNote) && (
-                    <div className="mb-3 space-y-1.5">
-                        {currentUser.danceStyles?.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                                {currentUser.danceStyles.map((style) => (
-                                    <span
-                                        key={style}
-                                        className="px-2 py-0.5 rounded-md bg-white/10 text-white/90 text-[11px] font-medium"
-                                    >
-                                        {style}
-                                    </span>
-                                ))}
-                            </div>
-                        )}
-                        {currentUser.spotNote && (
-                            <p className="text-xs text-white/75 italic">&ldquo;{currentUser.spotNote}&rdquo;</p>
-                        )}
+                {currentUser.spotNote && (
+                    <div className="mb-3">
+                        <p className="text-xs text-white/75 italic">&ldquo;{currentUser.spotNote}&rdquo;</p>
                     </div>
                 )}
 
@@ -244,54 +205,6 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                 </div>
 
                 <div>
-                    <div className="flex justify-between text-xs mb-1.5">
-                        <span className="text-white/70">Dance styles (optional, up to {MAX_DANCE_STYLES})</span>
-                        <span className="text-white/40">{selectedStyles.length}/{MAX_DANCE_STYLES}</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                        {DANCE_STYLES.map((style) => {
-                            const isSelected = selectedStyles.includes(style);
-                            const isDisabled = !isSelected && selectedStyles.length >= MAX_DANCE_STYLES;
-                            return (
-                                <button
-                                    key={style}
-                                    type="button"
-                                    disabled={isDisabled}
-                                    onClick={() => toggleStyle(style)}
-                                    className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
-                                        isSelected
-                                            ? 'bg-violet-600 text-white border-violet-400'
-                                            : 'bg-white/5 text-white/70 border-white/15 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed'
-                                    }`}
-                                >
-                                    {style}
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                <div>
-                    <span className="block text-xs text-white/70 mb-1.5">Skill level</span>
-                    <div className="flex flex-wrap gap-1.5">
-                        {SKILL_LEVELS.map((level) => (
-                            <button
-                                key={level.value}
-                                type="button"
-                                onClick={() => setSkillLevel(level.value)}
-                                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
-                                    skillLevel === level.value
-                                        ? 'bg-emerald-600/80 text-white border-emerald-400'
-                                        : 'bg-white/5 text-white/70 border-white/15 hover:bg-white/10'
-                                }`}
-                            >
-                                {level.label}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                <div>
                     <label htmlFor="spot-note" className="block text-xs text-white/70 mb-1.5">
                         Spot note (optional)
                     </label>
@@ -333,8 +246,6 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
 
                 <button
                     onClick={() => onStartSession(duration, rangeMeters, {
-                        danceStyles: selectedStyles,
-                        skillLevel,
                         spotNote,
                         isApproximateLocation,
                     })}

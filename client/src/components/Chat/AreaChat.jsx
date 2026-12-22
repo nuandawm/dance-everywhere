@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Send, Lock, AlertCircle, Flag, ShieldOff } from 'lucide-react';
-import { getSkillLevelLabel } from '../../utils/danceOptions';
 
 function formatRange(meters) {
     if (meters >= 1000) {
@@ -109,26 +108,11 @@ const AreaChat = ({
                     </div>
                 </div>
 
-                {selectedSession && (selectedSession.danceStyles?.length > 0 || selectedSession.spotNote || (selectedSession.skillLevel && selectedSession.skillLevel !== 'all')) && (
+                {selectedSession?.spotNote && (
                     <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        {selectedSession.danceStyles?.map((style) => (
-                            <span
-                                key={style}
-                                className="px-2 py-0.5 rounded-md bg-violet-500/20 text-violet-100 border border-violet-400/25 font-medium"
-                            >
-                                {style}
-                            </span>
-                        ))}
-                        {selectedSession.skillLevel && selectedSession.skillLevel !== 'all' && (
-                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-200 border border-emerald-400/25 font-medium">
-                                {getSkillLevelLabel(selectedSession.skillLevel)}
-                            </span>
-                        )}
-                        {selectedSession.spotNote && (
-                            <span className="text-white/60 italic truncate max-w-full">
-                                &ldquo;{selectedSession.spotNote}&rdquo;
-                            </span>
-                        )}
+                        <span className="text-white/60 italic truncate max-w-full">
+                            &ldquo;{selectedSession.spotNote}&rdquo;
+                        </span>
                     </div>
                 )}
 
