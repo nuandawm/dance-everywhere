@@ -17,6 +17,8 @@ const MAX_DURATION_MINUTES = 240;
 
 const MAX_MESSAGES_PER_SESSION = 100;
 const MAX_MESSAGE_LENGTH = 500;
+const MAX_NICKNAME_LENGTH = 24;
+const MAX_AVATAR_LENGTH = 8;
 
 // Strictly isolated in-memory state:
 // 1. Public Host sessions ONLY (safe to broadcast via hostsUpdated)
@@ -47,6 +49,7 @@ wss.on('connection', (ws) => {
         hostSessionId: null,
         transientLocation: null,
         eligibleSessionIds: new Set(),
+        profile: { nickname: '', avatar: '' },
     };
 
     clientConnections.set(client.id, client);
@@ -108,6 +111,11 @@ function handleMessage(client, data) {
             break;
         }
 
+        case 'updateProfile': {
+            handleUpdateProfile(client, payload);
+            break;
+        }
+
         case 'getSessionMessages': {
             handleGetSessionMessages(client, payload);
             break;
@@ -126,9 +134,13 @@ function handleMessage(client, data) {
 // --- Session & Location Handlers ---
 
 function handleStartSession(client, payload) {
-    const { userLocation, durationMinutes, rangeMeters, endTime } = payload;
+    const { userLocation, durationMinutes, rangeMeters, endTime, profile } = payload;
     if (!isValidLocation(userLocation)) {
         return;
+    }
+
+    if (profile !== undefined) {
+        client.profile = sanitizeProfile(profile);
     }
 
     if (client.hostSessionId) {
@@ -148,8 +160,11 @@ function handleStartSession(client, payload) {
         }
     }
 
+    const sessionId = crypto.randomUUID();
     const session = {
-        id: crypto.randomUUID(),
+        id: sessionId,
+        hostName: client.profile.nickname || `Host ${sessionId.slice(0, 4)}`,
+        hostAvatar: client.profile.avatar || '',
         location: { lat: userLocation.lat, lng: userLocation.lng },
         rangeMeters: clampedRange,
         startTime: new Date(now),
@@ -290,6 +305,23 @@ function handleUpdateLocation(client, payload) {
     }
 }
 
+function handleUpdateProfile(client, payload) {
+    client.profile = sanitizeProfile(payload?.profile ?? payload);
+
+    // Visitors remain strictly non-discoverable: emit ZERO broadcasts when a Visitor updates profile
+    if (client.role === 'host' && client.hostSessionId && hostSessions.has(client.hostSessionId)) {
+        const hostSession = hostSessions.get(client.hostSessionId);
+        hostSession.hostName = client.profile.nickname || `Host ${hostSession.id.slice(0, 4)}`;
+        hostSession.hostAvatar = client.profile.avatar || '';
+
+        sendJson(client.ws, 'sessionUpdated', {
+            ...serializePublicHost(hostSession),
+            isCurrentUser: true,
+        });
+        broadcastHosts();
+    }
+}
+
 // --- Range-Gated Session Chat Handlers ---
 
 function handleGetSessionMessages(client, payload) {
@@ -316,8 +348,12 @@ function handleGetSessionMessages(client, payload) {
 }
 
 function handleSendMessage(client, payload) {
-    const { sessionId, text } = payload;
+    const { sessionId, text, profile } = payload;
     if (typeof text !== 'string') return;
+
+    if (profile !== undefined) {
+        client.profile = sanitizeProfile(profile);
+    }
 
     const trimmedText = text.trim().slice(0, MAX_MESSAGE_LENGTH);
     if (!trimmedText) return;
@@ -332,11 +368,13 @@ function handleSendMessage(client, payload) {
     }
 
     const isHostSender = client.hostSessionId === sessionId;
+    const defaultName = isHostSender ? `Host ${sessionId.slice(0, 4)}` : `Visitor ${client.id.slice(0, 4)}`;
     const message = {
         id: crypto.randomUUID(),
         sessionId,
         senderId: client.id,
-        senderName: isHostSender ? `Host ${sessionId.slice(0, 4)}` : `Visitor ${client.id.slice(0, 4)}`,
+        senderName: client.profile.nickname || defaultName,
+        senderAvatar: client.profile.avatar || '',
         isHostSender,
         text: trimmedText,
         timestamp: new Date().toISOString(),
@@ -584,9 +622,24 @@ function clampDuration(durationMinutes) {
     return Math.min(MAX_DURATION_MINUTES, Math.max(MIN_DURATION_MINUTES, Math.round(parsed)));
 }
 
+function sanitizeProfile(profile) {
+    if (!profile || typeof profile !== 'object') {
+        return { nickname: '', avatar: '' };
+    }
+    const nickname = typeof profile.nickname === 'string'
+        ? profile.nickname.trim().slice(0, MAX_NICKNAME_LENGTH)
+        : '';
+    const avatar = typeof profile.avatar === 'string'
+        ? profile.avatar.trim().slice(0, MAX_AVATAR_LENGTH)
+        : '';
+    return { nickname, avatar };
+}
+
 function serializePublicHost(session) {
     return {
         id: session.id,
+        hostName: session.hostName || `Host ${session.id.slice(0, 4)}`,
+        hostAvatar: session.hostAvatar || '',
         location: { lat: session.location.lat, lng: session.location.lng },
         rangeMeters: session.rangeMeters,
         startTime: session.startTime instanceof Date ? session.startTime.toISOString() : session.startTime,

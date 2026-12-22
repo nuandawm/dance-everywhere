@@ -1,4 +1,5 @@
 import { socketService } from './socketService';
+import { loadGuestProfile, saveGuestProfile, clearGuestProfile } from '../utils/guestProfile';
 
 // Simple EventEmitter implementation for browser
 class EventEmitter {
@@ -74,6 +75,7 @@ class SessionService extends EventEmitter {
     this.lastSentLocation = null;
     this.lastSentAt = 0;
     this.activeHostRecovery = null;
+    this.guestProfile = loadGuestProfile();
 
     // Connect to WebSocket
     socketService.connect();
@@ -84,6 +86,10 @@ class SessionService extends EventEmitter {
 
     // Re-sync active Host session or transient Visitor location eligibility on reconnect
     socketService.on('connected', () => {
+      if (this.guestProfile.nickname || this.guestProfile.avatar) {
+        socketService.send('updateProfile', { profile: this.guestProfile });
+      }
+
       const recovery = this.activeHostRecovery;
       const recoveryEndMs = recovery?.endTime instanceof Date ? recovery.endTime.getTime() : 0;
 
@@ -92,6 +98,7 @@ class SessionService extends EventEmitter {
           userLocation: this.lastKnownLocation,
           rangeMeters: recovery.rangeMeters,
           endTime: recovery.endTime.toISOString(),
+          profile: this.guestProfile,
         });
       } else {
         if (recovery && recoveryEndMs <= Date.now() + 5000) {
@@ -160,6 +167,24 @@ class SessionService extends EventEmitter {
     socketService.reconnectNow();
   }
 
+  getGuestProfile() {
+    return this.guestProfile;
+  }
+
+  updateGuestProfile(profile) {
+    this.guestProfile = saveGuestProfile(profile);
+    socketService.send('updateProfile', { profile: this.guestProfile });
+    this.emit('guestProfileUpdated', this.guestProfile);
+    return this.guestProfile;
+  }
+
+  resetGuestProfile() {
+    this.guestProfile = clearGuestProfile();
+    socketService.send('updateProfile', { profile: this.guestProfile });
+    this.emit('guestProfileUpdated', this.guestProfile);
+    return this.guestProfile;
+  }
+
   // Start a public Host session (explicitly opt in to sharing location & range)
   startSession(userLocation, durationMinutes, rangeMeters) {
     this.lastKnownLocation = userLocation;
@@ -169,7 +194,12 @@ class SessionService extends EventEmitter {
       rangeMeters,
       endTime: new Date(Date.now() + durationMinutes * 60000),
     };
-    socketService.send('startSession', { userLocation, durationMinutes, rangeMeters });
+    socketService.send('startSession', {
+      userLocation,
+      durationMinutes,
+      rangeMeters,
+      profile: this.guestProfile,
+    });
   }
 
   // Extend the current user's active Host session duration
@@ -223,7 +253,7 @@ class SessionService extends EventEmitter {
   // Send a message to a specific Host session (server enforces in-range access)
   sendMessage(sessionId, text) {
     if (!sessionId) return;
-    socketService.send('sendMessage', { sessionId, text });
+    socketService.send('sendMessage', { sessionId, text, profile: this.guestProfile });
   }
 }
 

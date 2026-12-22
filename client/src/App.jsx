@@ -4,7 +4,8 @@ import SessionControls from './components/Session/SessionControls';
 import AreaChat from './components/Chat/AreaChat';
 import NotificationToast from './components/Notifications/NotificationToast';
 import { sessionService } from './services/sessionService';
-import { Radar, MessageSquare, Map, EyeOff, Radio, Wifi, WifiOff, Volume2, VolumeX } from 'lucide-react';
+import { AVATAR_PRESETS, MAX_NICKNAME_LENGTH } from './utils/guestProfile';
+import { Radar, MessageSquare, Map, EyeOff, Radio, Wifi, WifiOff, Volume2, VolumeX, User, X } from 'lucide-react';
 
 const SOUND_ENABLED_KEY = 'danceeverywhere_sound_enabled';
 
@@ -69,6 +70,10 @@ function App() {
   const [locationError, setLocationError] = useState(null);
   const [activeTab, setActiveTab] = useState('session');
   const [connectionStatus, setConnectionStatus] = useState(() => sessionService.getConnectionStatus());
+  const [guestProfile, setGuestProfile] = useState(() => sessionService.getGuestProfile());
+  const [isProfileOpen, setIsProfileOpen] = useState(false);
+  const [draftNickname, setDraftNickname] = useState('');
+  const [draftAvatar, setDraftAvatar] = useState('');
 
   const currentUserIdRef = useRef(null);
   const soundEnabledRef = useRef(soundEnabled);
@@ -154,7 +159,9 @@ function App() {
     const handleHostEnteredProximity = (host) => {
       // Host-to-Host proximity alerts only
       if (currentUserIdRef.current && host?.id) {
-        const message = `Host ${host.id.slice(0, 4)} is nearby!`;
+        const displayName = host.hostName || `Host ${host.id.slice(0, 4)}`;
+        const avatarPrefix = host.hostAvatar ? `${host.hostAvatar} ` : '';
+        const message = `${avatarPrefix}${displayName} is nearby!`;
         enqueueNotification('Nearby Host', message);
         if (soundEnabledRef.current) {
           playProximityChime();
@@ -167,6 +174,10 @@ function App() {
       setConnectionStatus(status);
     };
 
+    const handleGuestProfileUpdated = (profile) => {
+      setGuestProfile(profile);
+    };
+
     sessionService.on('sessionUpdated', handleSessionUpdated);
     sessionService.on('hostsUpdated', handleHostsUpdated);
     sessionService.on('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
@@ -175,6 +186,7 @@ function App() {
     sessionService.on('sessionChatError', handleSessionChatError);
     sessionService.on('hostEnteredProximity', handleHostEnteredProximity);
     sessionService.on('connectionStatusChanged', handleConnectionStatusChanged);
+    sessionService.on('guestProfileUpdated', handleGuestProfileUpdated);
 
     return () => {
       sessionService.off('sessionUpdated', handleSessionUpdated);
@@ -185,6 +197,7 @@ function App() {
       sessionService.off('sessionChatError', handleSessionChatError);
       sessionService.off('hostEnteredProximity', handleHostEnteredProximity);
       sessionService.off('connectionStatusChanged', handleConnectionStatusChanged);
+      sessionService.off('guestProfileUpdated', handleGuestProfileUpdated);
     };
   }, [enqueueNotification]);
 
@@ -257,6 +270,25 @@ function App() {
     setActiveTab('session');
   };
 
+  const handleOpenProfile = () => {
+    setDraftNickname(guestProfile.nickname);
+    setDraftAvatar(guestProfile.avatar);
+    setIsProfileOpen(true);
+  };
+
+  const handleSaveProfile = (e) => {
+    e.preventDefault();
+    sessionService.updateGuestProfile({ nickname: draftNickname, avatar: draftAvatar });
+    setIsProfileOpen(false);
+  };
+
+  const handleResetProfile = () => {
+    sessionService.resetGuestProfile();
+    setDraftNickname('');
+    setDraftAvatar('');
+    setIsProfileOpen(false);
+  };
+
   const handleSendMessage = (text) => {
     if (!effectiveSelectedSessionId) return;
     setChatError(null);
@@ -272,6 +304,92 @@ function App() {
         onClose={dismissCurrentNotification}
       />
 
+      {isProfileOpen && (
+        <div className="fixed inset-0 z-[1100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSaveProfile}
+            className="w-full max-w-sm bg-gray-900 border border-white/15 rounded-2xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-base font-bold text-white">Guest Profile</h2>
+                <p className="text-xs text-white/50">Optional · stored on this device only (no login)</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close profile editor"
+                onClick={() => setIsProfileOpen(false)}
+                className="text-white/50 hover:text-white transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div>
+              <label htmlFor="guest-nickname" className="block text-xs font-medium text-white/70 mb-1.5">
+                Nickname (optional)
+              </label>
+              <input
+                id="guest-nickname"
+                type="text"
+                maxLength={MAX_NICKNAME_LENGTH}
+                value={draftNickname}
+                onChange={(e) => setDraftNickname(e.target.value)}
+                placeholder="Anonymous"
+                className="w-full bg-black/30 text-white placeholder-white/30 rounded-xl py-2.5 px-3 text-sm border border-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+              />
+            </div>
+
+            <div>
+              <span className="block text-xs font-medium text-white/70 mb-2">Avatar (optional)</span>
+              <div className="grid grid-cols-5 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDraftAvatar('')}
+                  className={`py-2 rounded-xl text-xs font-medium border transition-colors ${
+                    draftAvatar === ''
+                      ? 'bg-violet-600/30 text-white border-violet-400'
+                      : 'bg-white/5 text-white/60 border-white/10 hover:bg-white/10'
+                  }`}
+                >
+                  None
+                </button>
+                {AVATAR_PRESETS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => setDraftAvatar(emoji)}
+                    className={`py-1.5 rounded-xl text-lg border transition-colors ${
+                      draftAvatar === emoji
+                        ? 'bg-violet-600/30 border-violet-400'
+                        : 'bg-white/5 border-white/10 hover:bg-white/10'
+                    }`}
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleResetProfile}
+                className="px-3 py-2 rounded-xl text-xs font-medium text-white/70 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              >
+                Reset to Anonymous
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition-colors"
+              >
+                Save
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Header */}
       <header className="w-full z-50 p-4 flex items-center justify-between bg-gray-900/50 backdrop-blur-md border-b border-white/10">
         <div className="flex items-center gap-3">
@@ -284,6 +402,23 @@ function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleOpenProfile}
+            title="Edit optional guest nickname & avatar"
+            aria-label="Edit guest profile"
+            className="px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-white/80 border border-white/10 text-[11px] font-medium flex items-center gap-1.5 max-w-[120px] transition-colors"
+          >
+            {guestProfile.avatar ? (
+              <span aria-hidden="true">{guestProfile.avatar}</span>
+            ) : (
+              <User size={12} className="shrink-0" />
+            )}
+            <span className="truncate hidden sm:inline">
+              {guestProfile.nickname || 'Guest'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={handleToggleSound}

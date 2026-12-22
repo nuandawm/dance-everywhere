@@ -256,7 +256,10 @@ const MapView = ({
                     <>
                         <Marker position={[currentUser.location.lat, currentUser.location.lng]}>
                             <Popup>
-                                <div className="text-sm font-bold text-gray-800">Your Host Session</div>
+                                <div className="text-sm font-bold text-gray-800">
+                                    {currentUser.hostAvatar ? `${currentUser.hostAvatar} ` : ''}
+                                    {currentUser.hostName || 'Your Host Session'}
+                                </div>
                                 <div className="text-xs text-gray-600">
                                     Chat area: {formatRange(currentUser.rangeMeters || 500)}
                                 </div>
@@ -304,7 +307,8 @@ const MapView = ({
                             <Marker position={[host.location.lat, host.location.lng]}>
                                 <Popup>
                                     <div className="text-sm font-bold text-gray-800">
-                                        Host {host.id.slice(0, 4)}
+                                        {host.hostAvatar ? `${host.hostAvatar} ` : ''}
+                                        {host.hostName || `Host ${host.id.slice(0, 4)}`}
                                     </div>
                                     <div className="text-xs text-gray-600">
                                         Chat area: {formatRange(hostRange)}

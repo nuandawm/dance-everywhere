@@ -54,9 +54,12 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
         return (
             <div className="bg-white/10 backdrop-blur-md p-6 rounded-2xl border border-violet-400/30 shadow-xl">
                 <div className="flex items-center justify-between mb-3 gap-3">
-                    <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                        <span className="w-3 h-3 bg-green-500 rounded-full animate-pulse"></span>
-                        Live Host Session
+                    <h2 className="text-xl font-bold text-white flex items-center gap-2 min-w-0">
+                        <span className="w-3 h-3 bg-green-500 rounded-full animate-pulse shrink-0"></span>
+                        <span className="truncate">
+                            {currentUser.hostAvatar ? `${currentUser.hostAvatar} ` : ''}
+                            {currentUser.hostName || 'Live Host Session'}
+                        </span>
                     </h2>
                     {remainingMs !== null ? (
                         <div

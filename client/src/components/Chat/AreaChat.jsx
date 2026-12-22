@@ -74,9 +74,12 @@ const AreaChat = ({
                     {eligibleSessions.map((session) => {
                         const isSelected = session.id === selectedSessionId;
                         const isOwnSession = session.id === currentUserId;
-                        const label = isOwnSession
+                        const displayName = isOwnSession
                             ? 'Your Session'
-                            : `Host ${session.id.slice(0, 4)} (${formatRange(session.rangeMeters || 500)})`;
+                            : `${session.hostAvatar ? `${session.hostAvatar} ` : ''}${session.hostName || `Host ${session.id.slice(0, 4)}`}`;
+                        const label = isOwnSession
+                            ? displayName
+                            : `${displayName} (${formatRange(session.rangeMeters || 500)})`;
 
                         return (
                             <button
@@ -124,6 +127,11 @@ const AreaChat = ({
                             >
                                 {!msg.isMe && (
                                     <div className="flex items-center gap-1.5 mb-1">
+                                        {msg.senderAvatar && (
+                                            <span aria-hidden="true" className="text-sm leading-none">
+                                                {msg.senderAvatar}
+                                            </span>
+                                        )}
                                         <span className="text-xs text-violet-300 font-bold">
                                             {msg.senderName}
                                         </span>
