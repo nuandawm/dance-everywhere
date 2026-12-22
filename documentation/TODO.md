@@ -61,7 +61,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - Remove unused `date-fns` from `client/package.json` (or use it for formatting countdowns/timestamps).
   - Delete unused `client/src/App.css` and stale `client/build_log.txt`.
   - Replace the default Vite `client/README.md` and add a root `README.md` with setup instructions.
-- [ ] **Add monorepo scripts & automated tests** (`package.json`)
+- [x] **Add monorepo scripts & automated tests** (`package.json`)
   - Add root scripts to run client and server together (e.g., `dev`, `lint`, `build`) and set up unit/integration tests covering server proximity/session logic, client components, and the privacy/security checklist in [privacy-and-session-requirements.md](./privacy-and-session-requirements.md).
 
 ### Optional

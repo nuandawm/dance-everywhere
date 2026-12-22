@@ -4,5 +4,15 @@
     "workspaces": [
         "client",
         "server"
-    ]
+    ],
+    "scripts": {
+        "dev": "node scripts/dev.js",
+        "dev:server": "npm --workspace=server run start",
+        "dev:client": "npm --workspace=client run dev",
+        "lint": "npm --workspace=client run lint",
+        "build": "npm --workspace=client run build",
+        "test:server": "npm --workspace=server test",
+        "test:client": "npm --workspace=client test",
+        "test": "npm run test:server && npm run test:client"
+    }
 }

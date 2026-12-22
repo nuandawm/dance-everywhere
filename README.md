@@ -35,22 +35,23 @@ npm install
 
 ## Running Locally
 
-Start the WebSocket server (default port `8080`, mock Hosts enabled by default):
+Start both the WebSocket server and frontend dev server together from the repository root:
 
 ```bash
-npm --workspace=server run start
+npm run dev
 ```
 
-Start the frontend dev server in a second terminal:
+Or run them separately:
 
 ```bash
-npm --workspace=client run dev
+npm run dev:server   # WebSocket server on port 8080
+npm run dev:client   # Vite dev server
 ```
 
 To run without mock Hosts:
 
 ```bash
-ENABLE_MOCK_USERS=false npm --workspace=server run start
+ENABLE_MOCK_USERS=false npm run dev:server
 ```
 
 ## Environment Variables
@@ -63,11 +64,14 @@ ENABLE_MOCK_USERS=false npm --workspace=server run start
 - `VITE_WS_URL` — Full WebSocket URL override (e.g., `wss://example.com`)
 - `VITE_WS_PORT` — WebSocket port fallback when connecting to the current hostname (default: `8080`)
 
-## Quality Checks
+## Quality Checks & Tests
 
 ```bash
-npm --workspace=client run lint
-npm --workspace=client run build
+npm run lint         # ESLint on client
+npm run build        # Production build
+npm test             # Run server privacy/integration tests + client component tests
+npm run test:server  # Run Node built-in test runner for server & privacy invariants
+npm run test:client  # Run Vitest + React Testing Library tests
 ```
 
 ## Documentation

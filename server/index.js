@@ -36,6 +36,7 @@ const MOCK_DANCE_PRESETS = [
     { danceStyles: ['House', 'Contemporary'], skillLevel: 'all', spotNote: 'Sunset flow session by the park lawn.' },
 ];
 
+function createServer({ port = PORT, enableMockUsers = ENABLE_MOCK_USERS, logger = console } = {}) {
 // Strictly isolated in-memory state:
 // 1. Public Host sessions ONLY (safe to broadcast via hostsUpdated)
 const hostSessions = new Map(); // sessionId -> { id, location: { lat, lng }, rangeMeters, startTime, endTime, isMock }
@@ -57,8 +58,12 @@ const moderationReports = [];
 let simulationInterval = null;
 const mockReplyTimers = new Set();
 
-const wss = new WebSocket.Server({ port: PORT });
-console.log(`WebSocket server started on port ${PORT} (mock hosts: ${ENABLE_MOCK_USERS ? 'enabled' : 'disabled'})`);
+const wss = new WebSocket.Server({ port });
+const actualPort = () => {
+    const addr = wss.address();
+    return addr && typeof addr === 'object' ? addr.port : port;
+};
+logger.log(`WebSocket server started on port ${port} (mock hosts: ${enableMockUsers ? 'enabled' : 'disabled'})`);
 
 wss.on('connection', (ws) => {
     const client = {
@@ -72,7 +77,7 @@ wss.on('connection', (ws) => {
     };
 
     clientConnections.set(client.id, client);
-    console.log('Client connected');
+    logger.log('Client connected');
 
     // Immediately sync public Host sessions and empty eligibility list
     sendJson(ws, 'hostsUpdated', getPublicHostsList());
@@ -85,12 +90,12 @@ wss.on('connection', (ws) => {
                 handleMessage(client, data);
             }
         } catch (err) {
-            console.error('Failed to parse incoming WebSocket message:', err.message);
+            logger.error('Failed to parse incoming WebSocket message:', err.message);
         }
     });
 
     ws.on('close', () => {
-        console.log('Client disconnected');
+        logger.log('Client disconnected');
         if (client.hostSessionId) {
             stopHostSession(client, { notifyClient: false });
         }
@@ -151,7 +156,7 @@ function handleMessage(client, data) {
         }
 
         default:
-            console.log('Unknown message type:', data.type);
+            logger.log('Unknown message type:', data.type);
     }
 }
 
@@ -241,7 +246,7 @@ function handleStartSession(client, payload) {
         isCurrentUser: true,
     });
 
-    if (ENABLE_MOCK_USERS) {
+    if (enableMockUsers) {
         ensureSimulationStarted(session.location);
     }
 
@@ -329,7 +334,7 @@ function handleUpdateLocation(client, payload) {
     // Strictly transient in memory — never logged, persisted, or broadcast for Visitors
     client.transientLocation = { lat: location.lat, lng: location.lng };
 
-    if (ENABLE_MOCK_USERS) {
+    if (enableMockUsers) {
         ensureSimulationStarted(location);
     }
 
@@ -582,7 +587,7 @@ function checkAllHostToHostProximity() {
 // --- Mock Host Simulation (gated behind ENABLE_MOCK_USERS) ---
 
 function ensureSimulationStarted(seedLocation) {
-    if (!ENABLE_MOCK_USERS || simulationInterval) return;
+    if (!enableMockUsers || simulationInterval) return;
 
     generateMockHosts(seedLocation);
     broadcastHosts();
@@ -688,6 +693,42 @@ function scheduleMockHostReply(sessionId) {
         timer.unref();
     }
     mockReplyTimers.add(timer);
+}
+
+    return {
+        wss,
+        get port() {
+            return actualPort();
+        },
+        getInternalStatsForTests() {
+            return {
+                hostSessionCount: hostSessions.size,
+                clientConnectionCount: clientConnections.size,
+                messageSessionCount: sessionMessages.size,
+                totalMessages: Array.from(sessionMessages.values()).reduce((sum, list) => sum + list.length, 0),
+                moderationReports: moderationReports.map((r) => ({ ...r })),
+            };
+        },
+        close() {
+            stopSimulation();
+            for (const timer of hostExpirationTimers.values()) {
+                clearTimeout(timer);
+            }
+            hostExpirationTimers.clear();
+            for (const client of clientConnections.values()) {
+                try {
+                    client.ws.terminate();
+                } catch {
+                    // Ignore close errors during shutdown
+                }
+            }
+            clientConnections.clear();
+            hostSessions.clear();
+            sessionMessages.clear();
+            hostProximityByHost.clear();
+            return new Promise((resolve) => wss.close(() => resolve()));
+        },
+    };
 }
 
 // --- Validation, Serialization & Utility Helpers ---
@@ -822,3 +863,15 @@ function getDistance(loc1, loc2) {
 
     return R * c;
 }
+
+if (require.main === module) {
+    createServer();
+}
+
+module.exports = {
+    createServer,
+    getDistance,
+    clampRange,
+    clampDuration,
+    fuzzLocation,
+};
