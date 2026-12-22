@@ -102,6 +102,7 @@ class SessionService extends EventEmitter {
           danceStyles: recovery.danceStyles || [],
           skillLevel: recovery.skillLevel || 'all',
           spotNote: recovery.spotNote || '',
+          isApproximateLocation: Boolean(recovery.isApproximateLocation),
         });
       } else {
         if (recovery && recoveryEndMs <= Date.now() + 5000) {
@@ -125,6 +126,7 @@ class SessionService extends EventEmitter {
           danceStyles: parsedSession.danceStyles || [],
           skillLevel: parsedSession.skillLevel || 'all',
           spotNote: parsedSession.spotNote || '',
+          isApproximateLocation: Boolean(parsedSession.isApproximateLocation),
         };
       } else if (socketService.isConnected) {
         this.activeHostRecovery = null;
@@ -163,6 +165,10 @@ class SessionService extends EventEmitter {
     socketService.on('hostEnteredProximity', (host) => {
       this.emit('hostEnteredProximity', parseSessionDates(host));
     });
+
+    socketService.on('reportSubmitted', (receipt) => {
+      this.emit('reportSubmitted', receipt);
+    });
   }
 
   getConnectionStatus() {
@@ -196,6 +202,7 @@ class SessionService extends EventEmitter {
     const danceStyles = Array.isArray(attributes.danceStyles) ? attributes.danceStyles : [];
     const skillLevel = attributes.skillLevel || 'all';
     const spotNote = typeof attributes.spotNote === 'string' ? attributes.spotNote : '';
+    const isApproximateLocation = Boolean(attributes.isApproximateLocation);
 
     this.lastKnownLocation = userLocation;
     this.lastSentLocation = userLocation;
@@ -206,6 +213,7 @@ class SessionService extends EventEmitter {
       danceStyles,
       skillLevel,
       spotNote,
+      isApproximateLocation,
     };
     socketService.send('startSession', {
       userLocation,
@@ -215,6 +223,7 @@ class SessionService extends EventEmitter {
       danceStyles,
       skillLevel,
       spotNote,
+      isApproximateLocation,
     });
   }
 
@@ -270,6 +279,12 @@ class SessionService extends EventEmitter {
   sendMessage(sessionId, text) {
     if (!sessionId) return;
     socketService.send('sendMessage', { sessionId, text, profile: this.guestProfile });
+  }
+
+  // Submit a moderation report (never includes reporter or Visitor coordinates)
+  reportContent({ targetType, targetId, sessionId, reason, details }) {
+    if (!targetType || !targetId) return;
+    socketService.send('reportContent', { targetType, targetId, sessionId, reason, details });
   }
 }
 

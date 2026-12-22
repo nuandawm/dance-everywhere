@@ -5,7 +5,16 @@ import AreaChat from './components/Chat/AreaChat';
 import NotificationToast from './components/Notifications/NotificationToast';
 import { sessionService } from './services/sessionService';
 import { AVATAR_PRESETS, MAX_NICKNAME_LENGTH } from './utils/guestProfile';
-import { Radar, MessageSquare, Map, EyeOff, Radio, Wifi, WifiOff, Volume2, VolumeX, User, X } from 'lucide-react';
+import { loadBlockedItems, saveBlockedItems, clearBlockedItems } from './utils/safetyStorage';
+import { Radar, MessageSquare, Map, EyeOff, Radio, Wifi, WifiOff, Volume2, VolumeX, User, X, Flag, ShieldOff } from 'lucide-react';
+
+const REPORT_REASONS = [
+  'Harassment or unsafe behavior',
+  'Spam or unwanted promotion',
+  'Inappropriate content',
+  'Impersonation or misleading spot',
+  'Other',
+];
 
 const SOUND_ENABLED_KEY = 'danceeverywhere_sound_enabled';
 
@@ -74,6 +83,10 @@ function App() {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const [draftNickname, setDraftNickname] = useState('');
   const [draftAvatar, setDraftAvatar] = useState('');
+  const [blockedItems, setBlockedItems] = useState(() => loadBlockedItems());
+  const [reportTarget, setReportTarget] = useState(null);
+  const [reportReason, setReportReason] = useState(REPORT_REASONS[0]);
+  const [reportDetails, setReportDetails] = useState('');
 
   const currentUserIdRef = useRef(null);
   const soundEnabledRef = useRef(soundEnabled);
@@ -178,6 +191,10 @@ function App() {
       setGuestProfile(profile);
     };
 
+    const handleReportSubmitted = () => {
+      enqueueNotification('Report Received', 'Thank you for helping keep DanceEverywhere safe.');
+    };
+
     sessionService.on('sessionUpdated', handleSessionUpdated);
     sessionService.on('hostsUpdated', handleHostsUpdated);
     sessionService.on('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
@@ -187,6 +204,7 @@ function App() {
     sessionService.on('hostEnteredProximity', handleHostEnteredProximity);
     sessionService.on('connectionStatusChanged', handleConnectionStatusChanged);
     sessionService.on('guestProfileUpdated', handleGuestProfileUpdated);
+    sessionService.on('reportSubmitted', handleReportSubmitted);
 
     return () => {
       sessionService.off('sessionUpdated', handleSessionUpdated);
@@ -198,6 +216,7 @@ function App() {
       sessionService.off('hostEnteredProximity', handleHostEnteredProximity);
       sessionService.off('connectionStatusChanged', handleConnectionStatusChanged);
       sessionService.off('guestProfileUpdated', handleGuestProfileUpdated);
+      sessionService.off('reportSubmitted', handleReportSubmitted);
     };
   }, [enqueueNotification]);
 
@@ -219,10 +238,15 @@ function App() {
     });
   };
 
+  const visibleHostSessions = useMemo(() => {
+    const blockedSet = new Set(blockedItems.blockedSessionIds);
+    return hostSessions.filter((host) => host.id === currentUser?.id || !blockedSet.has(host.id));
+  }, [hostSessions, blockedItems.blockedSessionIds, currentUser?.id]);
+
   const eligibleSessions = useMemo(() => {
     const eligibleSet = new Set(eligibleSessionIds);
-    return hostSessions.filter((host) => eligibleSet.has(host.id));
-  }, [hostSessions, eligibleSessionIds]);
+    return visibleHostSessions.filter((host) => eligibleSet.has(host.id));
+  }, [visibleHostSessions, eligibleSessionIds]);
 
   const effectiveSelectedSessionId = useMemo(() => {
     if (selectedSessionId && eligibleSessions.some((s) => s.id === selectedSessionId)) {
@@ -238,8 +262,12 @@ function App() {
 
   const activeMessages = useMemo(() => {
     if (!effectiveSelectedSessionId) return [];
-    return messagesBySession[effectiveSelectedSessionId] || [];
-  }, [messagesBySession, effectiveSelectedSessionId]);
+    const blockedSenders = new Set(blockedItems.blockedSenderIds);
+    const msgs = messagesBySession[effectiveSelectedSessionId] || [];
+    return msgs.filter((msg) => msg.isMe || !blockedSenders.has(msg.senderId));
+  }, [messagesBySession, effectiveSelectedSessionId, blockedItems.blockedSenderIds]);
+
+  const totalBlockedCount = blockedItems.blockedSessionIds.length + blockedItems.blockedSenderIds.length;
 
   const handleLocationSelect = useCallback((loc) => {
     setUserLocation(loc);
@@ -287,6 +315,48 @@ function App() {
     setDraftNickname('');
     setDraftAvatar('');
     setIsProfileOpen(false);
+  };
+
+  const handleBlockSession = useCallback((sessionId) => {
+    if (!sessionId || sessionId === currentUserIdRef.current) return;
+    setBlockedItems((prev) => saveBlockedItems({
+      ...prev,
+      blockedSessionIds: [...prev.blockedSessionIds, sessionId],
+    }));
+    enqueueNotification('Session Blocked', 'This Host session is now hidden on this device.');
+  }, [enqueueNotification]);
+
+  const handleBlockSender = useCallback((senderId) => {
+    if (!senderId) return;
+    setBlockedItems((prev) => saveBlockedItems({
+      ...prev,
+      blockedSenderIds: [...prev.blockedSenderIds, senderId],
+    }));
+    enqueueNotification('Sender Blocked', 'Messages from this sender are now hidden on this device.');
+  }, [enqueueNotification]);
+
+  const handleClearBlocked = useCallback(() => {
+    setBlockedItems(clearBlockedItems());
+  }, []);
+
+  const handleOpenReport = useCallback((target) => {
+    setReportTarget(target);
+    setReportReason(REPORT_REASONS[0]);
+    setReportDetails('');
+  }, []);
+
+  const handleSubmitReport = (e) => {
+    e.preventDefault();
+    if (!reportTarget) return;
+    sessionService.reportContent({
+      targetType: reportTarget.targetType,
+      targetId: reportTarget.targetId,
+      sessionId: reportTarget.sessionId,
+      reason: reportReason,
+      details: reportDetails,
+    });
+    setReportTarget(null);
+    setReportDetails('');
   };
 
   const handleSendMessage = (text) => {
@@ -390,6 +460,91 @@ function App() {
         </div>
       )}
 
+      {reportTarget && (
+        <div className="fixed inset-0 z-[1100] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSubmitReport}
+            className="w-full max-w-sm bg-gray-900 border border-white/15 rounded-2xl p-5 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Flag size={16} className="text-amber-300" />
+                <h2 className="text-base font-bold text-white">
+                  Report {reportTarget.targetType === 'message' ? 'Message' : 'Host Session'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close report dialog"
+                onClick={() => setReportTarget(null)}
+                className="text-white/50 hover:text-white transition-colors"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {reportTarget.label && (
+              <p className="text-xs text-white/60 bg-white/5 rounded-xl px-3 py-2 border border-white/10 truncate">
+                {reportTarget.label}
+              </p>
+            )}
+
+            <div>
+              <label htmlFor="report-reason" className="block text-xs font-medium text-white/70 mb-1.5">
+                Reason
+              </label>
+              <select
+                id="report-reason"
+                value={reportReason}
+                onChange={(e) => setReportReason(e.target.value)}
+                className="w-full bg-black/40 text-white text-sm rounded-xl px-3 py-2.5 border border-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+              >
+                {REPORT_REASONS.map((reason) => (
+                  <option key={reason} value={reason}>
+                    {reason}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="report-details" className="block text-xs font-medium text-white/70 mb-1.5">
+                Details (optional)
+              </label>
+              <textarea
+                id="report-details"
+                rows={3}
+                maxLength={300}
+                value={reportDetails}
+                onChange={(e) => setReportDetails(e.target.value)}
+                placeholder="Add any helpful context..."
+                className="w-full bg-black/30 text-white placeholder-white/30 rounded-xl px-3 py-2 text-xs border border-white/10 focus:outline-none focus:ring-2 focus:ring-violet-500/50 resize-none"
+              />
+            </div>
+
+            <p className="text-[11px] text-white/40">
+              Your location is never included with reports.
+            </p>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setReportTarget(null)}
+                className="px-3 py-2 rounded-xl text-xs font-medium text-white/70 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl text-xs font-semibold bg-amber-600 hover:bg-amber-500 text-white transition-colors"
+              >
+                Submit Report
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Header */}
       <header className="w-full z-50 p-4 flex items-center justify-between bg-gray-900/50 backdrop-blur-md border-b border-white/10">
         <div className="flex items-center gap-3">
@@ -402,6 +557,18 @@ function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          {totalBlockedCount > 0 && (
+            <button
+              type="button"
+              onClick={handleClearBlocked}
+              title="Clear blocked sessions and senders on this device"
+              className="px-2.5 py-1 rounded-full bg-white/5 hover:bg-white/10 text-white/70 border border-white/15 text-[11px] font-medium flex items-center gap-1 transition-colors"
+            >
+              <ShieldOff size={12} />
+              <span>Blocked ({totalBlockedCount}) · Clear</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleOpenProfile}
@@ -495,7 +662,10 @@ function App() {
               onSendMessage={handleSendMessage}
               currentUserId={currentUser?.id ?? null}
               chatError={chatError}
-              totalActiveHosts={hostSessions.length}
+              totalActiveHosts={visibleHostSessions.length}
+              onBlockSession={handleBlockSession}
+              onBlockSender={handleBlockSender}
+              onReport={handleOpenReport}
             />
           </div>
         </div>
@@ -504,11 +674,13 @@ function App() {
         <div className={`absolute inset-0 transition-opacity duration-300 ${activeTab === 'map' ? 'opacity-100 z-10' : 'opacity-0 z-0 pointer-events-none'}`}>
           <MapView
             currentUser={currentUser}
-            hostSessions={hostSessions}
+            hostSessions={visibleHostSessions}
             eligibleSessionIds={eligibleSessionIds}
             onLocationSelect={handleLocationSelect}
             onLocationError={setLocationError}
             onSelectSession={handleSelectSessionFromMap}
+            onBlockSession={handleBlockSession}
+            onReport={handleOpenReport}
             isActive={activeTab === 'map'}
           />
         </div>

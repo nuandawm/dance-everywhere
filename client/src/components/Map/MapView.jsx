@@ -94,6 +94,8 @@ const MapView = ({
     onLocationSelect,
     onLocationError,
     onSelectSession,
+    onBlockSession,
+    onReport,
     isActive,
 }) => {
     const [detectedPosition, setDetectedPosition] = useState(null);
@@ -374,63 +376,167 @@ const MapView = ({
                 )}
 
                 {/* Current User's active Host session */}
-                {currentUser && (
-                    <>
-                        <Marker position={[currentUser.location.lat, currentUser.location.lng]}>
-                            <Popup>
-                                <div className="text-sm font-bold text-gray-800">
-                                    {currentUser.hostAvatar ? `${currentUser.hostAvatar} ` : ''}
-                                    {currentUser.hostName || 'Your Host Session'}
+                {currentUser && (() => {
+                    const popupContent = (
+                        <Popup>
+                            <div className="text-sm font-bold text-gray-800">
+                                {currentUser.hostAvatar ? `${currentUser.hostAvatar} ` : ''}
+                                {currentUser.hostName || 'Your Host Session'}
+                            </div>
+                            <div className="text-xs text-gray-600">
+                                Chat area: {formatRange(currentUser.rangeMeters || 500)}
+                            </div>
+                            {currentUser.isApproximateLocation && (
+                                <div className="text-xs font-medium text-cyan-700">
+                                    Approximate area — exact pin hidden
                                 </div>
+                            )}
+                            {currentUser.skillLevel && (
                                 <div className="text-xs text-gray-600">
-                                    Chat area: {formatRange(currentUser.rangeMeters || 500)}
+                                    Level: {getSkillLevelLabel(currentUser.skillLevel)}
                                 </div>
-                                {currentUser.skillLevel && (
-                                    <div className="text-xs text-gray-600">
-                                        Level: {getSkillLevelLabel(currentUser.skillLevel)}
-                                    </div>
-                                )}
-                                {currentUser.danceStyles?.length > 0 && (
-                                    <div className="flex flex-wrap gap-1 mt-1">
-                                        {currentUser.danceStyles.map((style) => (
-                                            <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
-                                                {style}
-                                            </span>
-                                        ))}
-                                    </div>
-                                )}
-                                {currentUser.spotNote && (
-                                    <div className="text-xs text-gray-700 italic mt-1">{currentUser.spotNote}</div>
-                                )}
-                                {currentUser.endTime && (
-                                    <div className="text-xs text-gray-600">
-                                        Active until {currentUser.endTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                                    </div>
-                                )}
-                                <button
-                                    type="button"
-                                    onClick={() => onSelectSession?.(currentUser.id)}
-                                    className="mt-2 w-full px-2.5 py-1 bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold rounded-md transition-colors"
+                            )}
+                            {currentUser.danceStyles?.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                    {currentUser.danceStyles.map((style) => (
+                                        <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
+                                            {style}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                            {currentUser.spotNote && (
+                                <div className="text-xs text-gray-700 italic mt-1">{currentUser.spotNote}</div>
+                            )}
+                            {currentUser.endTime && (
+                                <div className="text-xs text-gray-600">
+                                    Active until {currentUser.endTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </div>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => onSelectSession?.(currentUser.id)}
+                                className="mt-2 w-full px-2.5 py-1 bg-violet-600 hover:bg-violet-500 text-white text-xs font-semibold rounded-md transition-colors"
+                            >
+                                Open Session Chat
+                            </button>
+                        </Popup>
+                    );
+
+                    return (
+                        <>
+                            {currentUser.isApproximateLocation ? (
+                                <CircleMarker
+                                    center={[currentUser.location.lat, currentUser.location.lng]}
+                                    radius={14}
+                                    pathOptions={{ color: '#06b6d4', fillColor: '#22d3ee', fillOpacity: 0.35, weight: 2, dashArray: '4 4' }}
                                 >
-                                    Open Session Chat
-                                </button>
-                            </Popup>
-                        </Marker>
-                        <Circle
-                            center={[currentUser.location.lat, currentUser.location.lng]}
-                            radius={currentUser.rangeMeters || 500}
-                            pathOptions={{ color: '#8b5cf6', fillColor: '#8b5cf6', fillOpacity: 0.14 }}
-                        />
-                    </>
-                )}
+                                    {popupContent}
+                                </CircleMarker>
+                            ) : (
+                                <Marker position={[currentUser.location.lat, currentUser.location.lng]}>
+                                    {popupContent}
+                                </Marker>
+                            )}
+                            <Circle
+                                center={[currentUser.location.lat, currentUser.location.lng]}
+                                radius={currentUser.rangeMeters || 500}
+                                pathOptions={
+                                    currentUser.isApproximateLocation
+                                        ? { color: '#06b6d4', fillColor: '#06b6d4', fillOpacity: 0.12, dashArray: '8 6' }
+                                        : { color: '#8b5cf6', fillColor: '#8b5cf6', fillOpacity: 0.14 }
+                                }
+                            />
+                        </>
+                    );
+                })()}
 
                 {/* Other active Host sessions (visible to everyone, including Visitors outside range) */}
                 {filteredOtherHosts.map((host) => {
                     const isInRange = eligibleSet.has(host.id);
                     const hostRange = host.rangeMeters || 500;
+                    const displayName = host.hostName || `Host ${host.id.slice(0, 4)}`;
                     const endTimeLabel = host.endTime
                         ? host.endTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                         : null;
+
+                    const popupContent = (
+                        <Popup>
+                            <div className="text-sm font-bold text-gray-800">
+                                {host.hostAvatar ? `${host.hostAvatar} ` : ''}
+                                {displayName}
+                            </div>
+                            <div className="text-xs text-gray-600">
+                                Chat area: {formatRange(hostRange)}
+                            </div>
+                            {host.isApproximateLocation && (
+                                <div className="text-xs font-medium text-cyan-700">
+                                    Approximate area — exact pin hidden
+                                </div>
+                            )}
+                            {host.skillLevel && (
+                                <div className="text-xs text-gray-600">
+                                    Level: {getSkillLevelLabel(host.skillLevel)}
+                                </div>
+                            )}
+                            {host.danceStyles?.length > 0 && (
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                    {host.danceStyles.map((style) => (
+                                        <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
+                                            {style}
+                                        </span>
+                                    ))}
+                                </div>
+                            )}
+                            {host.spotNote && (
+                                <div className="text-xs text-gray-700 italic mt-1">{host.spotNote}</div>
+                            )}
+                            {endTimeLabel && (
+                                <div className="text-xs text-gray-600">
+                                    Active until {endTimeLabel}
+                                </div>
+                            )}
+                            {isInRange ? (
+                                <div className="mt-2">
+                                    <div className="text-xs font-semibold text-emerald-700 mb-1.5">
+                                        Inside session area
+                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => onSelectSession?.(host.id)}
+                                        className="w-full px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors"
+                                    >
+                                        Open Session Chat
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="mt-1.5 text-xs text-amber-700">
+                                    Enter this area to read &amp; send messages
+                                </div>
+                            )}
+                            <div className="mt-2 pt-2 border-t border-gray-200 flex items-center justify-between gap-2">
+                                <button
+                                    type="button"
+                                    onClick={() => onBlockSession?.(host.id)}
+                                    className="text-[11px] text-gray-600 hover:text-red-600 font-medium"
+                                >
+                                    Block
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => onReport?.({
+                                        targetType: 'session',
+                                        targetId: host.id,
+                                        sessionId: host.id,
+                                        label: displayName,
+                                    })}
+                                    className="text-[11px] text-gray-600 hover:text-amber-700 font-medium"
+                                >
+                                    Report
+                                </button>
+                            </div>
+                        </Popup>
+                    );
 
                     return (
                         <React.Fragment key={host.id}>
@@ -439,61 +545,23 @@ const MapView = ({
                                 radius={hostRange}
                                 pathOptions={
                                     isInRange
-                                        ? { color: '#10b981', fillColor: '#10b981', fillOpacity: 0.12 }
+                                        ? { color: '#10b981', fillColor: '#10b981', fillOpacity: 0.12, dashArray: host.isApproximateLocation ? '8 6' : undefined }
                                         : { color: '#8b5cf6', fillColor: '#8b5cf6', fillOpacity: 0.06, dashArray: '6 6' }
                                 }
                             />
-                            <Marker position={[host.location.lat, host.location.lng]}>
-                                <Popup>
-                                    <div className="text-sm font-bold text-gray-800">
-                                        {host.hostAvatar ? `${host.hostAvatar} ` : ''}
-                                        {host.hostName || `Host ${host.id.slice(0, 4)}`}
-                                    </div>
-                                    <div className="text-xs text-gray-600">
-                                        Chat area: {formatRange(hostRange)}
-                                    </div>
-                                    {host.skillLevel && (
-                                        <div className="text-xs text-gray-600">
-                                            Level: {getSkillLevelLabel(host.skillLevel)}
-                                        </div>
-                                    )}
-                                    {host.danceStyles?.length > 0 && (
-                                        <div className="flex flex-wrap gap-1 mt-1">
-                                            {host.danceStyles.map((style) => (
-                                                <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
-                                                    {style}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    )}
-                                    {host.spotNote && (
-                                        <div className="text-xs text-gray-700 italic mt-1">{host.spotNote}</div>
-                                    )}
-                                    {endTimeLabel && (
-                                        <div className="text-xs text-gray-600">
-                                            Active until {endTimeLabel}
-                                        </div>
-                                    )}
-                                    {isInRange ? (
-                                        <div className="mt-2">
-                                            <div className="text-xs font-semibold text-emerald-700 mb-1.5">
-                                                Inside session area
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => onSelectSession?.(host.id)}
-                                                className="w-full px-2.5 py-1 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold rounded-md transition-colors"
-                                            >
-                                                Open Session Chat
-                                            </button>
-                                        </div>
-                                    ) : (
-                                        <div className="mt-1.5 text-xs text-amber-700">
-                                            Enter this area to read &amp; send messages
-                                        </div>
-                                    )}
-                                </Popup>
-                            </Marker>
+                            {host.isApproximateLocation ? (
+                                <CircleMarker
+                                    center={[host.location.lat, host.location.lng]}
+                                    radius={14}
+                                    pathOptions={{ color: isInRange ? '#10b981' : '#8b5cf6', fillColor: isInRange ? '#34d399' : '#a78bfa', fillOpacity: 0.35, weight: 2, dashArray: '4 4' }}
+                                >
+                                    {popupContent}
+                                </CircleMarker>
+                            ) : (
+                                <Marker position={[host.location.lat, host.location.lng]}>
+                                    {popupContent}
+                                </Marker>
+                            )}
                         </React.Fragment>
                     );
                 })}

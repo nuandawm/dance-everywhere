@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Clock, EyeOff, MapPin, Plus, Power, Radar } from 'lucide-react';
+import { AlertTriangle, Clock, EyeOff, MapPin, Plus, Power, Radar, Shield } from 'lucide-react';
 import {
     DANCE_STYLES,
     MAX_DANCE_STYLES,
@@ -37,6 +37,7 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
     const [selectedStyles, setSelectedStyles] = useState([]);
     const [skillLevel, setSkillLevel] = useState('all');
     const [spotNote, setSpotNote] = useState('');
+    const [isApproximateLocation, setIsApproximateLocation] = useState(false);
     const [now, setNow] = useState(() => Date.now());
 
     const toggleStyle = (style) => {
@@ -113,6 +114,12 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                     {currentUser.skillLevel && (
                         <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 font-medium">
                             {getSkillLevelLabel(currentUser.skillLevel)}
+                        </span>
+                    )}
+                    {currentUser.isApproximateLocation && (
+                        <span className="px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-200 border border-cyan-400/30 font-medium flex items-center gap-1">
+                            <Shield size={11} />
+                            Approximate area
                         </span>
                     )}
                     {onExtendSession && (
@@ -299,6 +306,24 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                     />
                 </div>
 
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-white/5 border border-white/10 text-xs cursor-pointer">
+                    <input
+                        type="checkbox"
+                        checked={isApproximateLocation}
+                        onChange={(e) => setIsApproximateLocation(e.target.checked)}
+                        className="mt-0.5 accent-violet-500"
+                    />
+                    <span className="space-y-0.5">
+                        <span className="block font-semibold text-white/90 flex items-center gap-1.5">
+                            <Shield size={13} className="text-cyan-300" />
+                            Approximate area (hide exact pin)
+                        </span>
+                        <span className="block text-white/55">
+                            Offsets your shared marker randomly so others see your general area instead of your exact spot.
+                        </span>
+                    </span>
+                </label>
+
                 <div className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-amber-100 text-xs leading-relaxed">
                     <AlertTriangle size={16} className="text-amber-300 shrink-0 mt-0.5" />
                     <p>
@@ -311,6 +336,7 @@ const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopS
                         danceStyles: selectedStyles,
                         skillLevel,
                         spotNote,
+                        isApproximateLocation,
                     })}
                     className="w-full py-3 bg-violet-600 hover:bg-violet-500 text-white rounded-xl transition-all shadow-lg shadow-violet-900/20 font-semibold flex items-center justify-center gap-2"
                 >

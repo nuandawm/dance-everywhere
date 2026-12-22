@@ -17,6 +17,11 @@ const MAX_DURATION_MINUTES = 240;
 
 const MAX_MESSAGES_PER_SESSION = 100;
 const MAX_MESSAGE_LENGTH = 500;
+const MAX_MODERATION_REPORTS = 200;
+const MAX_REPORT_REASON_LENGTH = 60;
+const MAX_REPORT_DETAILS_LENGTH = 300;
+const MAX_FUZZ_OFFSET_METERS = 180;
+const MIN_FUZZ_OFFSET_METERS = 80;
 const MAX_NICKNAME_LENGTH = 24;
 const MAX_AVATAR_LENGTH = 8;
 const MAX_DANCE_STYLES = 3;
@@ -45,6 +50,9 @@ const sessionMessages = new Map(); // hostSessionId -> Array<Message>
 
 // 4. Host-to-Host proximity tracking ONLY (Visitors are never tracked here)
 const hostProximityByHost = new Map(); // observerHostSessionId -> Set<otherHostSessionId>
+
+// 5. Bounded in-memory moderation reports (NEVER stores reporter or Visitor coordinates)
+const moderationReports = [];
 
 let simulationInterval = null;
 const mockReplyTimers = new Set();
@@ -137,6 +145,11 @@ function handleMessage(client, data) {
             break;
         }
 
+        case 'reportContent': {
+            handleReportContent(client, payload);
+            break;
+        }
+
         default:
             console.log('Unknown message type:', data.type);
     }
@@ -154,6 +167,7 @@ function handleStartSession(client, payload) {
         danceStyles,
         skillLevel,
         spotNote,
+        isApproximateLocation,
     } = payload;
     if (!isValidLocation(userLocation)) {
         return;
@@ -170,6 +184,13 @@ function handleStartSession(client, payload) {
     const clampedDuration = clampDuration(durationMinutes);
     const clampedRange = clampRange(rangeMeters);
     const sanitizedAttributes = sanitizeSessionAttributes({ danceStyles, skillLevel, spotNote });
+    const useApproximate = Boolean(isApproximateLocation);
+    const fuzzOffsetMeters = Math.min(MAX_FUZZ_OFFSET_METERS, Math.round(clampedRange * 0.4));
+    const minFuzzMeters = Math.min(MIN_FUZZ_OFFSET_METERS, fuzzOffsetMeters);
+    const publicLocation = useApproximate
+        ? fuzzLocation(userLocation, fuzzOffsetMeters, minFuzzMeters)
+        : { lat: userLocation.lat, lng: userLocation.lng };
+
     const now = Date.now();
     let remainingMs = clampedDuration * 60000;
 
@@ -189,7 +210,9 @@ function handleStartSession(client, payload) {
         danceStyles: sanitizedAttributes.danceStyles,
         skillLevel: sanitizedAttributes.skillLevel,
         spotNote: sanitizedAttributes.spotNote,
-        location: { lat: userLocation.lat, lng: userLocation.lng },
+        location: publicLocation,
+        isApproximateLocation: useApproximate,
+        fuzzOffsetMeters: useApproximate ? fuzzOffsetMeters : 0,
         rangeMeters: clampedRange,
         startTime: new Date(now),
         endTime: new Date(now + remainingMs),
@@ -312,7 +335,15 @@ function handleUpdateLocation(client, payload) {
 
     if (client.role === 'host' && client.hostSessionId && hostSessions.has(client.hostSessionId)) {
         const hostSession = hostSessions.get(client.hostSessionId);
-        hostSession.location = { lat: location.lat, lng: location.lng };
+        if (hostSession.isApproximateLocation) {
+            const threshold = hostSession.fuzzOffsetMeters || MIN_FUZZ_OFFSET_METERS;
+            if (getDistance(location, hostSession.location) > threshold) {
+                const minFuzz = Math.min(MIN_FUZZ_OFFSET_METERS, threshold);
+                hostSession.location = fuzzLocation(location, threshold, minFuzz);
+            }
+        } else {
+            hostSession.location = { lat: location.lat, lng: location.lng };
+        }
 
         sendJson(client.ws, 'sessionUpdated', {
             ...serializePublicHost(hostSession),
@@ -411,6 +442,42 @@ function handleSendMessage(client, payload) {
     if (targetHost && targetHost.isMock) {
         scheduleMockHostReply(sessionId);
     }
+}
+
+function handleReportContent(client, payload) {
+    const targetType = payload?.targetType === 'message' ? 'message' : payload?.targetType === 'session' ? 'session' : null;
+    const targetId = typeof payload?.targetId === 'string' ? payload.targetId.trim().slice(0, 64) : '';
+    const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId.trim().slice(0, 64) : '';
+    if (!targetType || !targetId) return;
+
+    const reason = typeof payload?.reason === 'string' && payload.reason.trim()
+        ? payload.reason.trim().slice(0, MAX_REPORT_REASON_LENGTH)
+        : 'Other';
+    const details = typeof payload?.details === 'string'
+        ? payload.details.trim().slice(0, MAX_REPORT_DETAILS_LENGTH)
+        : '';
+
+    // Strictly omit any reporter or Visitor location metadata
+    const report = {
+        id: crypto.randomUUID(),
+        targetType,
+        targetId,
+        sessionId: sessionId || null,
+        reason,
+        details,
+        createdAt: new Date().toISOString(),
+    };
+
+    moderationReports.push(report);
+    if (moderationReports.length > MAX_MODERATION_REPORTS) {
+        moderationReports.splice(0, moderationReports.length - MAX_MODERATION_REPORTS);
+    }
+
+    sendJson(client.ws, 'reportSubmitted', {
+        id: report.id,
+        targetType: report.targetType,
+        targetId: report.targetId,
+    });
 }
 
 function recordSessionMessage(sessionId, message) {
@@ -694,6 +761,21 @@ function sanitizeSessionAttributes({ danceStyles, skillLevel, spotNote } = {}) {
     };
 }
 
+function fuzzLocation(loc, maxOffsetMeters = MAX_FUZZ_OFFSET_METERS, minOffsetMeters = MIN_FUZZ_OFFSET_METERS) {
+    const safeMax = Math.max(0, maxOffsetMeters);
+    const safeMin = Math.min(safeMax, Math.max(0, minOffsetMeters));
+    if (safeMax === 0) {
+        return { lat: loc.lat, lng: loc.lng };
+    }
+    const distance = safeMin + Math.random() * (safeMax - safeMin);
+    const angle = Math.random() * 2 * Math.PI;
+    const latScale = 111320;
+    const lngScale = Math.max(1, 111320 * Math.cos((loc.lat * Math.PI) / 180));
+    const lat = Math.max(-90, Math.min(90, loc.lat + (Math.sin(angle) * distance) / latScale));
+    const lng = Math.max(-180, Math.min(180, loc.lng + (Math.cos(angle) * distance) / lngScale));
+    return { lat, lng };
+}
+
 function serializePublicHost(session) {
     return {
         id: session.id,
@@ -703,6 +785,7 @@ function serializePublicHost(session) {
         skillLevel: session.skillLevel || 'all',
         spotNote: session.spotNote || '',
         location: { lat: session.location.lat, lng: session.location.lng },
+        isApproximateLocation: Boolean(session.isApproximateLocation),
         rangeMeters: session.rangeMeters,
         startTime: session.startTime instanceof Date ? session.startTime.toISOString() : session.startTime,
         endTime: session.endTime instanceof Date ? session.endTime.toISOString() : session.endTime,

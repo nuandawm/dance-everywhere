@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Send, Lock, AlertCircle } from 'lucide-react';
+import { Send, Lock, AlertCircle, Flag, ShieldOff } from 'lucide-react';
 import { getSkillLevelLabel } from '../../utils/danceOptions';
 
 function formatRange(meters) {
@@ -19,6 +19,9 @@ const AreaChat = ({
     currentUserId,
     chatError,
     totalActiveHosts = 0,
+    onBlockSession,
+    onBlockSender,
+    onReport,
 }) => {
     const [inputText, setInputText] = useState('');
     const messagesEndRef = useRef(null);
@@ -66,11 +69,44 @@ const AreaChat = ({
                         <span className="w-2 h-2 bg-green-500 rounded-full"></span>
                         Session Chat
                     </h3>
-                    {eligibleSessions.length > 1 && (
-                        <span className="text-xs text-white/50">
-                            {eligibleSessions.length} sessions in range
-                        </span>
-                    )}
+                    <div className="flex items-center gap-2">
+                        {eligibleSessions.length > 1 && (
+                            <span className="text-xs text-white/50">
+                                {eligibleSessions.length} sessions in range
+                            </span>
+                        )}
+                        {selectedSession && selectedSession.id !== currentUserId && (onBlockSession || onReport) && (
+                            <div className="flex items-center gap-1">
+                                {onBlockSession && (
+                                    <button
+                                        type="button"
+                                        title="Block this Host session"
+                                        aria-label="Block session"
+                                        onClick={() => onBlockSession(selectedSession.id)}
+                                        className="p-1 rounded-lg text-white/40 hover:text-red-300 hover:bg-white/10 transition-colors"
+                                    >
+                                        <ShieldOff size={13} />
+                                    </button>
+                                )}
+                                {onReport && (
+                                    <button
+                                        type="button"
+                                        title="Report this Host session"
+                                        aria-label="Report session"
+                                        onClick={() => onReport({
+                                            targetType: 'session',
+                                            targetId: selectedSession.id,
+                                            sessionId: selectedSession.id,
+                                            label: selectedSession.hostName || `Host ${selectedSession.id.slice(0, 4)}`,
+                                        })}
+                                        className="p-1 rounded-lg text-white/40 hover:text-amber-300 hover:bg-white/10 transition-colors"
+                                    >
+                                        <Flag size={13} />
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
                 </div>
 
                 {selectedSession && (selectedSession.danceStyles?.length > 0 || selectedSession.spotNote || (selectedSession.skillLevel && selectedSession.skillLevel !== 'all')) && (
@@ -152,19 +188,52 @@ const AreaChat = ({
                                 }`}
                             >
                                 {!msg.isMe && (
-                                    <div className="flex items-center gap-1.5 mb-1">
-                                        {msg.senderAvatar && (
-                                            <span aria-hidden="true" className="text-sm leading-none">
-                                                {msg.senderAvatar}
+                                    <div className="flex items-center justify-between gap-3 mb-1">
+                                        <div className="flex items-center gap-1.5 min-w-0">
+                                            {msg.senderAvatar && (
+                                                <span aria-hidden="true" className="text-sm leading-none">
+                                                    {msg.senderAvatar}
+                                                </span>
+                                            )}
+                                            <span className="text-xs text-violet-300 font-bold truncate">
+                                                {msg.senderName}
                                             </span>
-                                        )}
-                                        <span className="text-xs text-violet-300 font-bold">
-                                            {msg.senderName}
-                                        </span>
-                                        {msg.isHostSender && (
-                                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/30 text-violet-100 border border-violet-400/30 font-semibold uppercase tracking-wide">
-                                                Host
-                                            </span>
+                                            {msg.isHostSender && (
+                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-violet-500/30 text-violet-100 border border-violet-400/30 font-semibold uppercase tracking-wide">
+                                                    Host
+                                                </span>
+                                            )}
+                                        </div>
+                                        {(onBlockSender || onReport) && (
+                                            <div className="flex items-center gap-1 shrink-0">
+                                                {onBlockSender && (
+                                                    <button
+                                                        type="button"
+                                                        title="Block sender"
+                                                        aria-label={`Block ${msg.senderName}`}
+                                                        onClick={() => onBlockSender(msg.senderId)}
+                                                        className="text-white/30 hover:text-red-300 transition-colors"
+                                                    >
+                                                        <ShieldOff size={12} />
+                                                    </button>
+                                                )}
+                                                {onReport && (
+                                                    <button
+                                                        type="button"
+                                                        title="Report message"
+                                                        aria-label={`Report message from ${msg.senderName}`}
+                                                        onClick={() => onReport({
+                                                            targetType: 'message',
+                                                            targetId: msg.id,
+                                                            sessionId: msg.sessionId,
+                                                            label: `${msg.senderName}: ${msg.text}`,
+                                                        })}
+                                                        className="text-white/30 hover:text-amber-300 transition-colors"
+                                                    >
+                                                        <Flag size={12} />
+                                                    </button>
+                                                )}
+                                            </div>
                                         )}
                                     </div>
                                 )}

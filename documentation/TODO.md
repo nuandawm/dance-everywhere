@@ -51,7 +51,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - No authentication or account creation will be required (see [privacy requirements](./privacy-and-session-requirements.md)). Optionally support ephemeral guest nicknames/avatars instead of anonymous `User xxxx` / `Host xxxx` labels.
 - [x] **Dance-specific session attributes & filtering**
   - Allow Hosts to tag sessions with dance styles/genres (e.g., salsa, hip-hop, breaking, swing), skill level, or a short status/spot note, and filter nearby Host sessions on the map.
-- [ ] **Privacy & safety controls**
+- [x] **Privacy & safety controls**
   - Configurable Host session range and strict Visitor non-discoverability are implemented; remaining items are optional Host location fuzzing (approximate area vs. exact pin) and basic block/report controls.
 
 ### Codebase Hygiene & Developer Experience
