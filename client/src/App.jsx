@@ -4,7 +4,57 @@ import SessionControls from './components/Session/SessionControls';
 import AreaChat from './components/Chat/AreaChat';
 import NotificationToast from './components/Notifications/NotificationToast';
 import { sessionService } from './services/sessionService';
-import { Radar, MessageSquare, Map, EyeOff, Radio, Wifi, WifiOff } from 'lucide-react';
+import { Radar, MessageSquare, Map, EyeOff, Radio, Wifi, WifiOff, Volume2, VolumeX } from 'lucide-react';
+
+const SOUND_ENABLED_KEY = 'danceeverywhere_sound_enabled';
+
+function loadSoundPreference() {
+  try {
+    return window.localStorage.getItem(SOUND_ENABLED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function playProximityChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const tones = [523.25, 659.25];
+    tones.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.12);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.12);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.12 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.12 + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.12);
+      osc.stop(now + idx * 0.12 + 0.26);
+    });
+
+    setTimeout(() => {
+      ctx.close?.().catch(() => {});
+    }, 600);
+  } catch {
+    // Ignore audio errors on restricted devices
+  }
+}
+
+function showBrowserNotification(title, body) {
+  try {
+    if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'granted') {
+      new window.Notification(title, { body });
+    }
+  } catch {
+    // Ignore notification errors
+  }
+}
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -13,13 +63,34 @@ function App() {
   const [selectedSessionId, setSelectedSessionId] = useState(null);
   const [messagesBySession, setMessagesBySession] = useState({});
   const [chatError, setChatError] = useState(null);
-  const [notification, setNotification] = useState(null);
+  const [notificationQueue, setNotificationQueue] = useState([]);
+  const [soundEnabled, setSoundEnabled] = useState(loadSoundPreference);
   const [userLocation, setUserLocation] = useState(null);
   const [locationError, setLocationError] = useState(null);
   const [activeTab, setActiveTab] = useState('session');
   const [connectionStatus, setConnectionStatus] = useState(() => sessionService.getConnectionStatus());
 
   const currentUserIdRef = useRef(null);
+  const soundEnabledRef = useRef(soundEnabled);
+  const notificationSeqRef = useRef(0);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  const enqueueNotification = useCallback((title, message) => {
+    const id = ++notificationSeqRef.current;
+    setNotificationQueue((prev) => {
+      if (prev.some((item) => item.title === title && item.message === message)) {
+        return prev;
+      }
+      return [...prev, { id, title, message }];
+    });
+  }, []);
+
+  const dismissCurrentNotification = useCallback(() => {
+    setNotificationQueue((prev) => prev.slice(1));
+  }, []);
 
   useEffect(() => {
     const handleSessionUpdated = (session) => {
@@ -83,7 +154,12 @@ function App() {
     const handleHostEnteredProximity = (host) => {
       // Host-to-Host proximity alerts only
       if (currentUserIdRef.current && host?.id) {
-        setNotification(`Host ${host.id.slice(0, 4)} is nearby!`);
+        const message = `Host ${host.id.slice(0, 4)} is nearby!`;
+        enqueueNotification('Nearby Host', message);
+        if (soundEnabledRef.current) {
+          playProximityChime();
+          showBrowserNotification('Nearby Host', message);
+        }
       }
     };
 
@@ -110,7 +186,25 @@ function App() {
       sessionService.off('hostEnteredProximity', handleHostEnteredProximity);
       sessionService.off('connectionStatusChanged', handleConnectionStatusChanged);
     };
-  }, []);
+  }, [enqueueNotification]);
+
+  const handleToggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SOUND_ENABLED_KEY, String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      if (next && typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'default') {
+        window.Notification.requestPermission?.().catch(() => {});
+      }
+      if (next) {
+        playProximityChime();
+      }
+      return next;
+    });
+  };
 
   const eligibleSessions = useMemo(() => {
     const eligibleSet = new Set(eligibleSessionIds);
@@ -173,8 +267,9 @@ function App() {
     <div className="h-dvh bg-gradient-to-br from-gray-900 via-gray-800 to-black text-white overflow-hidden relative flex flex-col">
       <NotificationToast
         title="Nearby Host"
-        notification={notification}
-        onClose={() => setNotification(null)}
+        notification={notificationQueue[0] ?? null}
+        queueLength={notificationQueue.length}
+        onClose={dismissCurrentNotification}
       />
 
       {/* Header */}
@@ -189,6 +284,20 @@ function App() {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleToggleSound}
+            title={soundEnabled ? 'Mute Host proximity alerts' : 'Enable Host proximity alert sound'}
+            aria-label={soundEnabled ? 'Mute Host proximity alerts' : 'Enable Host proximity alert sound'}
+            className={`p-1.5 rounded-full border text-xs transition-colors ${
+              soundEnabled
+                ? 'bg-violet-500/20 text-violet-200 border-violet-400/40'
+                : 'bg-white/5 text-white/50 border-white/10 hover:text-white/80'
+            }`}
+          >
+            {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+          </button>
+
           {connectionStatus === 'connected' ? (
             <span
               className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-400/20 text-[11px] font-medium flex items-center gap-1.5"

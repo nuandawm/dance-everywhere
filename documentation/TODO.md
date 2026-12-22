@@ -43,7 +43,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - Display online/reconnecting status in the header and re-sync active Host session state if the WebSocket reconnects.
 - [x] **Toggleable mock/simulation mode** (`server/index.js`)
   - Gate mock Host generation and simulated chat replies behind an env flag (`ENABLE_MOCK_USERS=false` disables them).
-- [ ] **Notification queue & optional alert sounds** (`client/src/App.jsx`, `client/src/components/Notifications/NotificationToast.jsx`)
+- [x] **Notification queue & optional alert sounds** (`client/src/App.jsx`, `client/src/components/Notifications/NotificationToast.jsx`)
   - Queue multiple **Host-to-Host** proximity alerts so simultaneous entries don't overwrite each other, and optionally add sound/browser notifications. Proximity alerts must apply **only to other active Hosts**, never Visitors.
 
 ### DanceEverywhere Product Features
