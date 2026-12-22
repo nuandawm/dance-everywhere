@@ -51,8 +51,6 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - No authentication or account creation will be required (see [privacy requirements](./privacy-and-session-requirements.md)). Optionally support ephemeral guest nicknames/avatars instead of anonymous `User xxxx` / `Host xxxx` labels.
 - [ ] **Dance-specific session attributes & filtering**
   - Allow Hosts to tag sessions with dance styles/genres (e.g., salsa, hip-hop, breaking, swing), skill level, or a short status/spot note, and filter nearby Host sessions on the map.
-- [ ] **Persistence layer**
-  - Optionally add a database (or Redis for ephemeral geo-sessions) for active Host session metadata and recent per-session chat messages. **Visitor locations must never be persisted or logged.**
 - [ ] **Privacy & safety controls**
   - Configurable Host session range and strict Visitor non-discoverability are implemented; remaining items are optional Host location fuzzing (approximate area vs. exact pin) and basic block/report controls.
 
@@ -65,3 +63,11 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - Replace the default Vite `client/README.md` and add a root `README.md` with setup instructions.
 - [ ] **Add monorepo scripts & automated tests** (`package.json`)
   - Add root scripts to run client and server together (e.g., `dev`, `lint`, `build`) and set up unit/integration tests covering server proximity/session logic, client components, and the privacy/security checklist in [privacy-and-session-requirements.md](./privacy-and-session-requirements.md).
+
+### Optional
+- [ ] **Optional lightweight persistence with Turso** (`server/index.js`)
+  - Keep real-time state, transient Visitor coordinates, and server-side range-gated chat enforcement strictly in memory on the existing Node WebSocket (`ws`) server (avoid adding a separate realtime database like Firebase RTDB, which duplicates the WebSocket layer and conflicts with non-persisted server-side range checks).
+  - Optionally introduce **Turso** (free SQLite-compatible database) behind the WebSocket server only when needed to:
+    - Persist active (non-expired) Host session metadata and recent per-session chat messages across server restarts, immediately deleting rows when a Host session stops or expires (no post-session Host location history).
+    - Store durable moderation records (such as block/report logs) once safety controls are implemented.
+  - **Privacy invariants** ([privacy-and-session-requirements.md](./privacy-and-session-requirements.md)): Visitor coordinates must never be persisted or logged, and stored/broadcast chat messages must exclude sender coordinates, distance, or location-derived metadata.
