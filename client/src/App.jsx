@@ -4,7 +4,7 @@ import SessionControls from './components/Session/SessionControls';
 import AreaChat from './components/Chat/AreaChat';
 import NotificationToast from './components/Notifications/NotificationToast';
 import { sessionService } from './services/sessionService';
-import { Radar, MessageSquare, Map, EyeOff, Radio } from 'lucide-react';
+import { Radar, MessageSquare, Map, EyeOff, Radio, Wifi, WifiOff } from 'lucide-react';
 
 function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -17,6 +17,7 @@ function App() {
   const [userLocation, setUserLocation] = useState(null);
   const [locationError, setLocationError] = useState(null);
   const [activeTab, setActiveTab] = useState('session');
+  const [connectionStatus, setConnectionStatus] = useState(() => sessionService.getConnectionStatus());
 
   const currentUserIdRef = useRef(null);
 
@@ -86,6 +87,10 @@ function App() {
       }
     };
 
+    const handleConnectionStatusChanged = (status) => {
+      setConnectionStatus(status);
+    };
+
     sessionService.on('sessionUpdated', handleSessionUpdated);
     sessionService.on('hostsUpdated', handleHostsUpdated);
     sessionService.on('eligibleSessionsUpdated', handleEligibleSessionsUpdated);
@@ -93,6 +98,7 @@ function App() {
     sessionService.on('newMessage', handleNewMessage);
     sessionService.on('sessionChatError', handleSessionChatError);
     sessionService.on('hostEnteredProximity', handleHostEnteredProximity);
+    sessionService.on('connectionStatusChanged', handleConnectionStatusChanged);
 
     return () => {
       sessionService.off('sessionUpdated', handleSessionUpdated);
@@ -102,6 +108,7 @@ function App() {
       sessionService.off('newMessage', handleNewMessage);
       sessionService.off('sessionChatError', handleSessionChatError);
       sessionService.off('hostEnteredProximity', handleHostEnteredProximity);
+      sessionService.off('connectionStatusChanged', handleConnectionStatusChanged);
     };
   }, []);
 
@@ -181,17 +188,49 @@ function App() {
           </h1>
         </div>
 
-        {currentUser ? (
-          <span className="px-3 py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-xs font-medium flex items-center gap-1.5">
-            <Radio size={12} className="text-amber-300 animate-pulse" />
-            Hosting · Discoverable
-          </span>
-        ) : (
-          <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 text-xs font-medium flex items-center gap-1.5">
-            <EyeOff size={12} />
-            Visitor · Private
-          </span>
-        )}
+        <div className="flex items-center gap-2">
+          {connectionStatus === 'connected' ? (
+            <span
+              className="px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-400/20 text-[11px] font-medium flex items-center gap-1.5"
+              title="Connected to server"
+            >
+              <Wifi size={12} />
+              <span className="hidden sm:inline">Online</span>
+            </span>
+          ) : connectionStatus === 'connecting' || connectionStatus === 'reconnecting' ? (
+            <span
+              className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-[11px] font-medium flex items-center gap-1.5 animate-pulse"
+              title="Reconnecting to server"
+            >
+              <WifiOff size={12} />
+              <span className="hidden sm:inline">Reconnecting…</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => sessionService.reconnect()}
+              className="px-2.5 py-1 rounded-full bg-red-500/15 hover:bg-red-500/25 text-red-200 border border-red-400/30 text-[11px] font-medium flex items-center gap-1.5 transition-colors"
+              title="Disconnected — click to retry"
+            >
+              <WifiOff size={12} />
+              <span>Offline · Retry</span>
+            </button>
+          )}
+
+          {currentUser ? (
+            <span className="px-3 py-1 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-xs font-medium flex items-center gap-1.5">
+              <Radio size={12} className="text-amber-300 animate-pulse" />
+              <span className="hidden sm:inline">Hosting · Discoverable</span>
+              <span className="sm:hidden">Hosting</span>
+            </span>
+          ) : (
+            <span className="px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-200 border border-emerald-400/30 text-xs font-medium flex items-center gap-1.5">
+              <EyeOff size={12} />
+              <span className="hidden sm:inline">Visitor · Private</span>
+              <span className="sm:hidden">Private</span>
+            </span>
+          )}
+        </div>
       </header>
 
       <main className="flex-1 relative overflow-hidden">

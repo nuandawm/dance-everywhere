@@ -126,7 +126,7 @@ function handleMessage(client, data) {
 // --- Session & Location Handlers ---
 
 function handleStartSession(client, payload) {
-    const { userLocation, durationMinutes, rangeMeters } = payload;
+    const { userLocation, durationMinutes, rangeMeters, endTime } = payload;
     if (!isValidLocation(userLocation)) {
         return;
     }
@@ -138,12 +138,22 @@ function handleStartSession(client, payload) {
     const clampedDuration = clampDuration(durationMinutes);
     const clampedRange = clampRange(rangeMeters);
     const now = Date.now();
+    let remainingMs = clampedDuration * 60000;
+
+    // Allow session recovery to preserve the original remaining endTime
+    if (endTime != null) {
+        const parsedEndMs = new Date(endTime).getTime();
+        if (Number.isFinite(parsedEndMs) && parsedEndMs > now + 5000) {
+            remainingMs = Math.min(MAX_DURATION_MINUTES * 60000, Math.max(5000, parsedEndMs - now));
+        }
+    }
+
     const session = {
         id: crypto.randomUUID(),
         location: { lat: userLocation.lat, lng: userLocation.lng },
         rangeMeters: clampedRange,
         startTime: new Date(now),
-        endTime: new Date(now + clampedDuration * 60000),
+        endTime: new Date(now + remainingMs),
         isMock: false,
     };
 
@@ -154,7 +164,7 @@ function handleStartSession(client, payload) {
         if (client.hostSessionId === session.id) {
             stopHostSession(client, { notifyClient: true });
         }
-    }, clampedDuration * 60000);
+    }, remainingMs);
     if (expirationTimer.unref) {
         expirationTimer.unref();
     }

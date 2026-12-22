@@ -73,20 +73,49 @@ class SessionService extends EventEmitter {
     this.lastKnownLocation = null;
     this.lastSentLocation = null;
     this.lastSentAt = 0;
+    this.activeHostRecovery = null;
 
     // Connect to WebSocket
     socketService.connect();
 
-    // Re-sync transient location eligibility on reconnect (never persisted server-side)
+    socketService.on('statusChanged', (status) => {
+      this.emit('connectionStatusChanged', status);
+    });
+
+    // Re-sync active Host session or transient Visitor location eligibility on reconnect
     socketService.on('connected', () => {
-      if (this.lastKnownLocation) {
-        socketService.send('updateLocation', { location: this.lastKnownLocation });
+      const recovery = this.activeHostRecovery;
+      const recoveryEndMs = recovery?.endTime instanceof Date ? recovery.endTime.getTime() : 0;
+
+      if (recovery && recoveryEndMs > Date.now() + 5000 && this.lastKnownLocation) {
+        socketService.send('startSession', {
+          userLocation: this.lastKnownLocation,
+          rangeMeters: recovery.rangeMeters,
+          endTime: recovery.endTime.toISOString(),
+        });
+      } else {
+        if (recovery && recoveryEndMs <= Date.now() + 5000) {
+          this.activeHostRecovery = null;
+          this.currentUser = null;
+          this.emit('sessionUpdated', null);
+        }
+        if (this.lastKnownLocation) {
+          socketService.send('updateLocation', { location: this.lastKnownLocation });
+        }
       }
     });
 
     socketService.on('sessionUpdated', (session) => {
       const parsedSession = parseSessionDates(session);
       this.currentUser = parsedSession;
+      if (parsedSession) {
+        this.activeHostRecovery = {
+          rangeMeters: parsedSession.rangeMeters,
+          endTime: parsedSession.endTime,
+        };
+      } else if (socketService.isConnected) {
+        this.activeHostRecovery = null;
+      }
       this.emit('sessionUpdated', parsedSession);
     });
 
@@ -123,11 +152,23 @@ class SessionService extends EventEmitter {
     });
   }
 
+  getConnectionStatus() {
+    return socketService.getStatus();
+  }
+
+  reconnect() {
+    socketService.reconnectNow();
+  }
+
   // Start a public Host session (explicitly opt in to sharing location & range)
   startSession(userLocation, durationMinutes, rangeMeters) {
     this.lastKnownLocation = userLocation;
     this.lastSentLocation = userLocation;
     this.lastSentAt = Date.now();
+    this.activeHostRecovery = {
+      rangeMeters,
+      endTime: new Date(Date.now() + durationMinutes * 60000),
+    };
     socketService.send('startSession', { userLocation, durationMinutes, rangeMeters });
   }
 
@@ -139,6 +180,7 @@ class SessionService extends EventEmitter {
 
   // Stop the current user's Host session and revert to private Visitor mode
   stopSession() {
+    this.activeHostRecovery = null;
     if (!this.currentUser) return;
 
     if (socketService.isConnected) {
