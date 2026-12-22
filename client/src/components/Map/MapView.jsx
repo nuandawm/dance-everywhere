@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MapContainer, TileLayer, Marker, Popup, Circle, CircleMarker, useMap } from 'react-leaflet';
-import { Crosshair, AlertTriangle } from 'lucide-react';
+import { Crosshair, AlertTriangle, SlidersHorizontal, X } from 'lucide-react';
+import { DANCE_STYLES, SKILL_LEVELS, getSkillLevelLabel } from '../../utils/danceOptions';
 import 'leaflet/dist/leaflet.css';
 import L from 'leaflet';
 
@@ -100,6 +101,10 @@ const MapView = ({
     const [isLocating, setIsLocating] = useState(() => Boolean(navigator.geolocation) && !currentUser);
     const [watchAttempt, setWatchAttempt] = useState(0);
     const [recenterCount, setRecenterCount] = useState(0);
+    const [isFilterOpen, setIsFilterOpen] = useState(false);
+    const [styleFilter, setStyleFilter] = useState('');
+    const [skillFilter, setSkillFilter] = useState('all');
+    const [inRangeOnly, setInRangeOnly] = useState(false);
     const isMountedRef = useRef(true);
 
     useEffect(() => {
@@ -179,6 +184,29 @@ const MapView = ({
         [hostSessions, currentUser?.id]
     );
 
+    const filteredOtherHosts = useMemo(() => {
+        return otherHosts.filter((host) => {
+            if (styleFilter && !(host.danceStyles || []).some((s) => s.toLowerCase() === styleFilter.toLowerCase())) {
+                return false;
+            }
+            if (skillFilter !== 'all' && host.skillLevel !== skillFilter) {
+                return false;
+            }
+            if (inRangeOnly && !eligibleSet.has(host.id)) {
+                return false;
+            }
+            return true;
+        });
+    }, [otherHosts, styleFilter, skillFilter, inRangeOnly, eligibleSet]);
+
+    const activeFilterCount = (styleFilter ? 1 : 0) + (skillFilter !== 'all' ? 1 : 0) + (inRangeOnly ? 1 : 0);
+
+    const clearFilters = () => {
+        setStyleFilter('');
+        setSkillFilter('all');
+        setInRangeOnly(false);
+    };
+
     if (!position) {
         if (geoError && !isLocating) {
             return (
@@ -217,6 +245,100 @@ const MapView = ({
                     </button>
                 </div>
             )}
+
+            <div className="absolute top-3 right-3 z-[1000] flex flex-col items-end gap-2">
+                <button
+                    type="button"
+                    onClick={() => setIsFilterOpen((open) => !open)}
+                    className="px-3 py-1.5 rounded-full bg-gray-900/90 hover:bg-gray-800 text-white border border-white/20 shadow-lg backdrop-blur-md text-xs font-medium flex items-center gap-1.5 transition-colors"
+                >
+                    <SlidersHorizontal size={14} />
+                    <span>Filter Hosts</span>
+                    {activeFilterCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-violet-500 text-white text-[10px] font-bold">
+                            {activeFilterCount}
+                        </span>
+                    )}
+                </button>
+
+                {isFilterOpen && (
+                    <div className="w-64 p-3.5 rounded-2xl bg-gray-900/95 backdrop-blur-md border border-white/20 shadow-2xl text-white space-y-3">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-bold">Filter Host Sessions</span>
+                            <button
+                                type="button"
+                                aria-label="Close filters"
+                                onClick={() => setIsFilterOpen(false)}
+                                className="text-white/50 hover:text-white"
+                            >
+                                <X size={14} />
+                            </button>
+                        </div>
+
+                        <div>
+                            <label htmlFor="map-style-filter" className="block text-[11px] text-white/60 mb-1">
+                                Dance style
+                            </label>
+                            <select
+                                id="map-style-filter"
+                                value={styleFilter}
+                                onChange={(e) => setStyleFilter(e.target.value)}
+                                className="w-full bg-black/40 text-white text-xs rounded-lg px-2.5 py-1.5 border border-white/15 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+                            >
+                                <option value="">All styles</option>
+                                {DANCE_STYLES.map((style) => (
+                                    <option key={style} value={style}>
+                                        {style}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div>
+                            <label htmlFor="map-skill-filter" className="block text-[11px] text-white/60 mb-1">
+                                Skill level
+                            </label>
+                            <select
+                                id="map-skill-filter"
+                                value={skillFilter}
+                                onChange={(e) => setSkillFilter(e.target.value)}
+                                className="w-full bg-black/40 text-white text-xs rounded-lg px-2.5 py-1.5 border border-white/15 focus:outline-none focus:ring-2 focus:ring-violet-500/50"
+                            >
+                                {SKILL_LEVELS.map((level) => (
+                                    <option key={level.value} value={level.value}>
+                                        {level.label}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <label className="flex items-center gap-2 text-xs text-white/80 cursor-pointer">
+                            <input
+                                type="checkbox"
+                                checked={inRangeOnly}
+                                onChange={(e) => setInRangeOnly(e.target.checked)}
+                                className="accent-violet-500"
+                            />
+                            <span>In chat range only</span>
+                        </label>
+
+                        <div className="flex items-center justify-between pt-1 border-t border-white/10 text-[11px] text-white/60">
+                            <span>
+                                Showing {filteredOtherHosts.length} of {otherHosts.length} hosts
+                            </span>
+                            {activeFilterCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={clearFilters}
+                                    className="text-violet-300 hover:text-violet-200 font-medium"
+                                >
+                                    Reset
+                                </button>
+                            )}
+                        </div>
+                    </div>
+                )}
+            </div>
 
             <button
                 type="button"
@@ -263,6 +385,23 @@ const MapView = ({
                                 <div className="text-xs text-gray-600">
                                     Chat area: {formatRange(currentUser.rangeMeters || 500)}
                                 </div>
+                                {currentUser.skillLevel && (
+                                    <div className="text-xs text-gray-600">
+                                        Level: {getSkillLevelLabel(currentUser.skillLevel)}
+                                    </div>
+                                )}
+                                {currentUser.danceStyles?.length > 0 && (
+                                    <div className="flex flex-wrap gap-1 mt-1">
+                                        {currentUser.danceStyles.map((style) => (
+                                            <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
+                                                {style}
+                                            </span>
+                                        ))}
+                                    </div>
+                                )}
+                                {currentUser.spotNote && (
+                                    <div className="text-xs text-gray-700 italic mt-1">{currentUser.spotNote}</div>
+                                )}
                                 {currentUser.endTime && (
                                     <div className="text-xs text-gray-600">
                                         Active until {currentUser.endTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -286,7 +425,7 @@ const MapView = ({
                 )}
 
                 {/* Other active Host sessions (visible to everyone, including Visitors outside range) */}
-                {otherHosts.map((host) => {
+                {filteredOtherHosts.map((host) => {
                     const isInRange = eligibleSet.has(host.id);
                     const hostRange = host.rangeMeters || 500;
                     const endTimeLabel = host.endTime
@@ -313,6 +452,23 @@ const MapView = ({
                                     <div className="text-xs text-gray-600">
                                         Chat area: {formatRange(hostRange)}
                                     </div>
+                                    {host.skillLevel && (
+                                        <div className="text-xs text-gray-600">
+                                            Level: {getSkillLevelLabel(host.skillLevel)}
+                                        </div>
+                                    )}
+                                    {host.danceStyles?.length > 0 && (
+                                        <div className="flex flex-wrap gap-1 mt-1">
+                                            {host.danceStyles.map((style) => (
+                                                <span key={style} className="px-1.5 py-0.5 rounded bg-violet-100 text-violet-800 text-[10px] font-semibold">
+                                                    {style}
+                                                </span>
+                                            ))}
+                                        </div>
+                                    )}
+                                    {host.spotNote && (
+                                        <div className="text-xs text-gray-700 italic mt-1">{host.spotNote}</div>
+                                    )}
                                     {endTimeLabel && (
                                         <div className="text-xs text-gray-600">
                                             Active until {endTimeLabel}

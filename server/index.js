@@ -19,6 +19,17 @@ const MAX_MESSAGES_PER_SESSION = 100;
 const MAX_MESSAGE_LENGTH = 500;
 const MAX_NICKNAME_LENGTH = 24;
 const MAX_AVATAR_LENGTH = 8;
+const MAX_DANCE_STYLES = 3;
+const MAX_STYLE_LENGTH = 24;
+const MAX_SPOT_NOTE_LENGTH = 120;
+const ALLOWED_SKILL_LEVELS = new Set(['all', 'beginner', 'intermediate', 'advanced']);
+const MOCK_DANCE_PRESETS = [
+    { danceStyles: ['Salsa', 'Bachata'], skillLevel: 'all', spotNote: 'By the main fountain — bring comfortable shoes!' },
+    { danceStyles: ['Hip-Hop', 'Freestyle'], skillLevel: 'intermediate', spotNote: 'Open cypher near the south steps.' },
+    { danceStyles: ['Breaking'], skillLevel: 'advanced', spotNote: 'Smooth plaza floor, speaker on!' },
+    { danceStyles: ['Swing'], skillLevel: 'beginner', spotNote: 'Friendly social warm-up, everyone welcome.' },
+    { danceStyles: ['House', 'Contemporary'], skillLevel: 'all', spotNote: 'Sunset flow session by the park lawn.' },
+];
 
 // Strictly isolated in-memory state:
 // 1. Public Host sessions ONLY (safe to broadcast via hostsUpdated)
@@ -134,7 +145,16 @@ function handleMessage(client, data) {
 // --- Session & Location Handlers ---
 
 function handleStartSession(client, payload) {
-    const { userLocation, durationMinutes, rangeMeters, endTime, profile } = payload;
+    const {
+        userLocation,
+        durationMinutes,
+        rangeMeters,
+        endTime,
+        profile,
+        danceStyles,
+        skillLevel,
+        spotNote,
+    } = payload;
     if (!isValidLocation(userLocation)) {
         return;
     }
@@ -149,6 +169,7 @@ function handleStartSession(client, payload) {
 
     const clampedDuration = clampDuration(durationMinutes);
     const clampedRange = clampRange(rangeMeters);
+    const sanitizedAttributes = sanitizeSessionAttributes({ danceStyles, skillLevel, spotNote });
     const now = Date.now();
     let remainingMs = clampedDuration * 60000;
 
@@ -165,6 +186,9 @@ function handleStartSession(client, payload) {
         id: sessionId,
         hostName: client.profile.nickname || `Host ${sessionId.slice(0, 4)}`,
         hostAvatar: client.profile.avatar || '',
+        danceStyles: sanitizedAttributes.danceStyles,
+        skillLevel: sanitizedAttributes.skillLevel,
+        spotNote: sanitizedAttributes.spotNote,
         location: { lat: userLocation.lat, lng: userLocation.lng },
         rangeMeters: clampedRange,
         startTime: new Date(now),
@@ -548,8 +572,14 @@ function generateMockHosts(seedLocation) {
         const lng = baseLng + (Math.cos(angle) * distanceMeters) / lngScale;
 
         const now = Date.now();
+        const preset = MOCK_DANCE_PRESETS[i % MOCK_DANCE_PRESETS.length];
         hostSessions.set(id, {
             id,
+            hostName: `Host ${id.slice(0, 4)}`,
+            hostAvatar: '',
+            danceStyles: [...preset.danceStyles],
+            skillLevel: preset.skillLevel,
+            spotNote: preset.spotNote,
             location: { lat, lng },
             rangeMeters: DEFAULT_RANGE_METERS,
             startTime: new Date(now - Math.random() * 600000),
@@ -635,11 +665,43 @@ function sanitizeProfile(profile) {
     return { nickname, avatar };
 }
 
+function sanitizeSessionAttributes({ danceStyles, skillLevel, spotNote } = {}) {
+    const cleanStyles = [];
+    if (Array.isArray(danceStyles)) {
+        const seen = new Set();
+        for (const item of danceStyles) {
+            if (typeof item !== 'string') continue;
+            const trimmed = item.trim().slice(0, MAX_STYLE_LENGTH);
+            if (!trimmed || seen.has(trimmed.toLowerCase())) continue;
+            seen.add(trimmed.toLowerCase());
+            cleanStyles.push(trimmed);
+            if (cleanStyles.length >= MAX_DANCE_STYLES) break;
+        }
+    }
+
+    const cleanSkill = typeof skillLevel === 'string' && ALLOWED_SKILL_LEVELS.has(skillLevel)
+        ? skillLevel
+        : 'all';
+
+    const cleanNote = typeof spotNote === 'string'
+        ? spotNote.trim().slice(0, MAX_SPOT_NOTE_LENGTH)
+        : '';
+
+    return {
+        danceStyles: cleanStyles,
+        skillLevel: cleanSkill,
+        spotNote: cleanNote,
+    };
+}
+
 function serializePublicHost(session) {
     return {
         id: session.id,
         hostName: session.hostName || `Host ${session.id.slice(0, 4)}`,
         hostAvatar: session.hostAvatar || '',
+        danceStyles: Array.isArray(session.danceStyles) ? session.danceStyles : [],
+        skillLevel: session.skillLevel || 'all',
+        spotNote: session.spotNote || '',
         location: { lat: session.location.lat, lng: session.location.lng },
         rangeMeters: session.rangeMeters,
         startTime: session.startTime instanceof Date ? session.startTime.toISOString() : session.startTime,

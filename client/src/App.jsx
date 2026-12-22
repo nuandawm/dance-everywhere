@@ -246,9 +246,9 @@ function App() {
     sessionService.updateLocation(loc);
   }, []);
 
-  const handleStartSession = (duration, rangeMeters) => {
+  const handleStartSession = (duration, rangeMeters, attributes) => {
     if (userLocation) {
-      sessionService.startSession(userLocation, duration, rangeMeters);
+      sessionService.startSession(userLocation, duration, rangeMeters, attributes);
     } else {
       alert(locationError || 'Waiting for location detection. Open the Map tab to check status or retry.');
     }

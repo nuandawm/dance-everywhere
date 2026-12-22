@@ -99,6 +99,9 @@ class SessionService extends EventEmitter {
           rangeMeters: recovery.rangeMeters,
           endTime: recovery.endTime.toISOString(),
           profile: this.guestProfile,
+          danceStyles: recovery.danceStyles || [],
+          skillLevel: recovery.skillLevel || 'all',
+          spotNote: recovery.spotNote || '',
         });
       } else {
         if (recovery && recoveryEndMs <= Date.now() + 5000) {
@@ -119,6 +122,9 @@ class SessionService extends EventEmitter {
         this.activeHostRecovery = {
           rangeMeters: parsedSession.rangeMeters,
           endTime: parsedSession.endTime,
+          danceStyles: parsedSession.danceStyles || [],
+          skillLevel: parsedSession.skillLevel || 'all',
+          spotNote: parsedSession.spotNote || '',
         };
       } else if (socketService.isConnected) {
         this.activeHostRecovery = null;
@@ -186,19 +192,29 @@ class SessionService extends EventEmitter {
   }
 
   // Start a public Host session (explicitly opt in to sharing location & range)
-  startSession(userLocation, durationMinutes, rangeMeters) {
+  startSession(userLocation, durationMinutes, rangeMeters, attributes = {}) {
+    const danceStyles = Array.isArray(attributes.danceStyles) ? attributes.danceStyles : [];
+    const skillLevel = attributes.skillLevel || 'all';
+    const spotNote = typeof attributes.spotNote === 'string' ? attributes.spotNote : '';
+
     this.lastKnownLocation = userLocation;
     this.lastSentLocation = userLocation;
     this.lastSentAt = Date.now();
     this.activeHostRecovery = {
       rangeMeters,
       endTime: new Date(Date.now() + durationMinutes * 60000),
+      danceStyles,
+      skillLevel,
+      spotNote,
     };
     socketService.send('startSession', {
       userLocation,
       durationMinutes,
       rangeMeters,
       profile: this.guestProfile,
+      danceStyles,
+      skillLevel,
+      spotNote,
     });
   }
 

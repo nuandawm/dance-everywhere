@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Send, Lock, AlertCircle } from 'lucide-react';
+import { getSkillLevelLabel } from '../../utils/danceOptions';
 
 function formatRange(meters) {
     if (meters >= 1000) {
@@ -55,6 +56,8 @@ const AreaChat = ({
         );
     }
 
+    const selectedSession = eligibleSessions.find((session) => session.id === selectedSessionId) || null;
+
     return (
         <div className="h-full flex flex-col bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
             <div className="p-4 border-b border-white/10 bg-white/5 space-y-2.5">
@@ -69,6 +72,29 @@ const AreaChat = ({
                         </span>
                     )}
                 </div>
+
+                {selectedSession && (selectedSession.danceStyles?.length > 0 || selectedSession.spotNote || (selectedSession.skillLevel && selectedSession.skillLevel !== 'all')) && (
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {selectedSession.danceStyles?.map((style) => (
+                            <span
+                                key={style}
+                                className="px-2 py-0.5 rounded-md bg-violet-500/20 text-violet-100 border border-violet-400/25 font-medium"
+                            >
+                                {style}
+                            </span>
+                        ))}
+                        {selectedSession.skillLevel && selectedSession.skillLevel !== 'all' && (
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-200 border border-emerald-400/25 font-medium">
+                                {getSkillLevelLabel(selectedSession.skillLevel)}
+                            </span>
+                        )}
+                        {selectedSession.spotNote && (
+                            <span className="text-white/60 italic truncate max-w-full">
+                                &ldquo;{selectedSession.spotNote}&rdquo;
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 <div className="flex flex-wrap gap-2">
                     {eligibleSessions.map((session) => {
