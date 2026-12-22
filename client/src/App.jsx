@@ -200,6 +200,7 @@ function App() {
           <SessionControls
             currentUser={currentUser}
             onStartSession={handleStartSession}
+            onExtendSession={(minutes) => sessionService.extendSession(minutes)}
             onStopSession={handleStopSession}
           />
           <div className="flex-1 min-h-0">

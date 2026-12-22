@@ -1,5 +1,8 @@
-import React, { useState } from 'react';
-import { AlertTriangle, Clock, EyeOff, MapPin, Power, Radar } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle, Clock, EyeOff, MapPin, Plus, Power, Radar } from 'lucide-react';
+
+const MAX_SESSION_MS = 240 * 60 * 1000;
+const LOW_TIME_THRESHOLD_MS = 5 * 60 * 1000;
 
 function formatRange(meters) {
     if (meters >= 1000) {
@@ -9,27 +12,70 @@ function formatRange(meters) {
     return `${meters}m`;
 }
 
-const SessionControls = ({ currentUser, onStartSession, onStopSession }) => {
+function formatCountdown(ms) {
+    const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    const pad = (n) => String(n).padStart(2, '0');
+    if (hours > 0) {
+        return `${hours}:${pad(minutes)}:${pad(seconds)}`;
+    }
+    return `${pad(minutes)}:${pad(seconds)}`;
+}
+
+const SessionControls = ({ currentUser, onStartSession, onExtendSession, onStopSession }) => {
     const [duration, setDuration] = useState(30); // minutes
     const [rangeMeters, setRangeMeters] = useState(500); // meters
+    const [now, setNow] = useState(() => Date.now());
+
+    const endTimeMs = currentUser?.endTime ? new Date(currentUser.endTime).getTime() : null;
+
+    useEffect(() => {
+        if (!endTimeMs) return;
+
+        const timer = setInterval(() => {
+            setNow(Date.now());
+        }, 1000);
+
+        return () => clearInterval(timer);
+    }, [endTimeMs]);
 
     if (currentUser) {
         const activeRange = currentUser.rangeMeters || 500;
-        const endTimeLabel = currentUser.endTime
-            ? currentUser.endTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+        const endTimeDate = endTimeMs ? new Date(endTimeMs) : null;
+        const endTimeLabel = endTimeDate
+            ? endTimeDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             : null;
+        const remainingMs = endTimeMs ? Math.max(0, endTimeMs - now) : null;
+        const isLowTime = remainingMs !== null && remainingMs <= LOW_TIME_THRESHOLD_MS;
+        const isAtMaxDuration = remainingMs !== null && remainingMs >= MAX_SESSION_MS - 60000;
 
         return (
             <div className="bg-white/10 backdrop-blur-md p-6 rounded-2xl border border-violet-400/30 shadow-xl">
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center justify-between mb-3 gap-3">
                     <h2 className="text-xl font-bold text-white flex items-center gap-2">
                         <span className="w-3 h-3 bg-green-500 rounded-full animate-pulse"></span>
                         Live Host Session
                     </h2>
-                    <Clock className="text-white/60" size={20} />
+                    {remainingMs !== null ? (
+                        <div
+                            aria-live="polite"
+                            className={`px-3 py-1 rounded-full font-mono text-sm font-bold flex items-center gap-1.5 border ${
+                                isLowTime
+                                    ? 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                                    : 'bg-violet-500/20 text-violet-100 border-violet-400/30'
+                            }`}
+                        >
+                            <Clock size={14} />
+                            <span>{formatCountdown(remainingMs)}</span>
+                        </div>
+                    ) : (
+                        <Clock className="text-white/60" size={20} />
+                    )}
                 </div>
 
-                <div className="flex flex-wrap gap-2 mb-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2 mb-3 text-xs">
                     <span className="px-2.5 py-1 rounded-full bg-violet-500/20 text-violet-200 border border-violet-400/30 flex items-center gap-1.5 font-medium">
                         <Radar size={12} />
                         Chat area: {formatRange(activeRange)}
@@ -38,6 +84,28 @@ const SessionControls = ({ currentUser, onStartSession, onStopSession }) => {
                         <span className="px-2.5 py-1 rounded-full bg-white/10 text-white/70 border border-white/10">
                             Active until {endTimeLabel}
                         </span>
+                    )}
+                    {onExtendSession && (
+                        <div className="flex items-center gap-1.5 ml-auto">
+                            <button
+                                type="button"
+                                disabled={isAtMaxDuration}
+                                onClick={() => onExtendSession(15)}
+                                className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-violet-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-white border border-white/20 font-medium flex items-center gap-1 transition-colors"
+                            >
+                                <Plus size={12} />
+                                15m
+                            </button>
+                            <button
+                                type="button"
+                                disabled={isAtMaxDuration}
+                                onClick={() => onExtendSession(30)}
+                                className="px-2.5 py-1 rounded-full bg-white/10 hover:bg-violet-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-white border border-white/20 font-medium flex items-center gap-1 transition-colors"
+                            >
+                                <Plus size={12} />
+                                30m
+                            </button>
+                        </div>
                     )}
                 </div>
 

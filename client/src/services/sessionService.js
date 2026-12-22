@@ -131,6 +131,12 @@ class SessionService extends EventEmitter {
     socketService.send('startSession', { userLocation, durationMinutes, rangeMeters });
   }
 
+  // Extend the current user's active Host session duration
+  extendSession(additionalMinutes = 15) {
+    if (!this.currentUser) return;
+    socketService.send('extendSession', { additionalMinutes });
+  }
+
   // Stop the current user's Host session and revert to private Visitor mode
   stopSession() {
     if (!this.currentUser) return;

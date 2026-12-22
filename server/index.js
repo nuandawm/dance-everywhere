@@ -98,6 +98,11 @@ function handleMessage(client, data) {
             break;
         }
 
+        case 'extendSession': {
+            handleExtendSession(client, payload);
+            break;
+        }
+
         case 'updateLocation': {
             handleUpdateLocation(client, payload);
             break;
@@ -200,6 +205,47 @@ function stopHostSession(client, { notifyClient = true } = {}) {
     // Keep the stopping user synced as a Visitor who can still see remaining Hosts
     broadcastHosts();
     updateAllClientsEligibility();
+}
+
+function handleExtendSession(client, payload) {
+    if (client.role !== 'host' || !client.hostSessionId) return;
+    const session = hostSessions.get(client.hostSessionId);
+    if (!session) return;
+
+    const rawAdd = Number(payload?.additionalMinutes);
+    const additionalMinutes = Number.isFinite(rawAdd)
+        ? Math.min(120, Math.max(5, Math.round(rawAdd)))
+        : 15;
+
+    const now = Date.now();
+    const maxEndMs = now + MAX_DURATION_MINUTES * 60000;
+    const currentEndMs = session.endTime instanceof Date ? session.endTime.getTime() : new Date(session.endTime).getTime();
+    const baseMs = Math.max(now, currentEndMs);
+    const newEndMs = Math.min(maxEndMs, baseMs + additionalMinutes * 60000);
+
+    session.endTime = new Date(newEndMs);
+
+    const existingTimer = hostExpirationTimers.get(session.id);
+    if (existingTimer) {
+        clearTimeout(existingTimer);
+    }
+
+    const remainingMs = Math.max(1000, newEndMs - now);
+    const expirationTimer = setTimeout(() => {
+        if (client.hostSessionId === session.id) {
+            stopHostSession(client, { notifyClient: true });
+        }
+    }, remainingMs);
+    if (expirationTimer.unref) {
+        expirationTimer.unref();
+    }
+    hostExpirationTimers.set(session.id, expirationTimer);
+
+    sendJson(client.ws, 'sessionUpdated', {
+        ...serializePublicHost(session),
+        isCurrentUser: true,
+    });
+    broadcastHosts();
 }
 
 function handleUpdateLocation(client, payload) {

@@ -37,7 +37,7 @@ See [Privacy, Roles, and Session Requirements](./privacy-and-session-requirement
   - Separate public Host sessions from private transient Visitor state; broadcast only active Hosts; add configurable Host session range and pre-share Host warning; enforce server-side range-gated per-Host session chat (read and write); auto-expire Host sessions; emit zero Visitor proximity alerts or presence signals.
 - [x] **Continuous live location tracking** (`client/src/components/Map/MapView.jsx`, `client/src/services/sessionService.js`)
   - Use `navigator.geolocation.watchPosition` and send throttled `updateLocation` events. Visitor updates must remain strictly local + transient server-side range checks (never stored, logged, or broadcast), while Host updates move their live session pin.
-- [ ] **Automatic session expiration & live countdown timer** (`server/index.js`, `client/src/components/Session/SessionControls.jsx`)
+- [x] **Automatic session expiration & live countdown timer** (`server/index.js`, `client/src/components/Session/SessionControls.jsx`)
   - Server-side automatic Host session expiration when `endTime` is reached is implemented; remaining work is displaying a live countdown timer (plus an option to extend) in the Live Host Session card.
 - [ ] **WebSocket connection status & session recovery** (`client/src/services/socketService.js`, `client/src/App.jsx`)
   - Display online/reconnecting status in the header and re-sync active Host session state if the WebSocket reconnects.
